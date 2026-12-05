@@ -1,0 +1,116 @@
+Defensive Publication License 1.0
+------------------------------------------------------------
+
+License author: Marco Scherzer
+Licensor: Marco Scherzer
+Project exclusive author: Marco Scherzer, hereinafter referred to as the "author".
+Project exclusive owner: Marco Scherzer
+Ideas, APIs, nomenclatures & architectures: Marco Scherzer
+Copyright © Marco Scherzer. All rights reserved.
+Contact Author/Owner/Licensor: fahrservices.1@gmail.com
+
+Created entirely by the author from the very first second, this software (like all works created by the author)
+is proprietary and protected by copyright law. This includes, without limitation:
+
+- every class code
+- any specification documents
+- conceptual descriptions
+- code implementations of concepts that did not exist before the author defined them
+- all features, architectures, modular architectures
+- templates, documents, and artwork or pictures forming part of the author's works
+
+This software, its contents and its repository are a read-only disclosure for defensive publication.
+It is not open source and is not intended for any form of use, public collaboration, or external contributions.
+
+General public accessibility serves exclusively to:
+
+- archive these works for proof-of-existence
+- establish the state of the art
+- prevent others from obtaining rights, patents, or utility models on this creation
+
+Explicit Prohibitions include, without any limitation:
+
+- Any non read-only interaction with this software, its contents, and its repositories is strictly prohibited.
+- Any derivation or any use in any other contents and contexts is forbidden.
+- Any form of copying, downloading (beyond local personal viewing for archival verification), mirroring, or redistribution is strictly prohibited.
+- Any analysis for the purpose of building the same work another way ('Design-Around-Analysis') is strictly forbidden.
+
+No other rights are provided.
+Specific written exceptions are granted only to non-exclusive buyers – and solely through a separate, explicitly documented agreement.
+
+
+Exceptions are listed in the following sections.
+
+------------------------------------------------------------
+
+1. Prior-Art Database Licensees (Patent Offices)
+
+A strictly limited permission is granted to:
+
+- official patent-examination systems
+- recognized prior-art databases
+- repositories operated by national or international patent offices
+
+This permission exists solely to allow inclusion of this work as a read-only disclosure
+mapped to the author's name for patent-examination and prior-art purposes.
+
+No additional rights are granted.
+All rights remain exclusively with the author.
+
+------------------------------------------------------------
+
+2. DOI (Digital Object Identifier) Registering Platform Licensees
+
+A strictly limited permission is granted to DOI registering platforms
+for DOI registration processes initiated by the author.
+
+This includes metadata processing and all registration, publication and linking steps technically required for DOI assignment.
+
+No additional rights are granted.
+All rights remain exclusively with the author.
+
+------------------------------------------------------------
+
+Third-Party Libraries
+
+If there are any third-party software libraries used in this work,
+they are provided in subfolders.
+These subfolders may be non-existent or empty if there is no use of any such libraries.
+The licenses of any possibly used third-party libraries apply strictly,
+exclusively and only to those libraries.
+They do not extend to the author's works and do not grant any rights
+of any kind in the author's works.
+
+------------------------------------------------------------
+
+Disclaimer
+(just to complete this text section pro forma. This software is not yet available for download.)
+
+This software is provided "AS IS", without any warranties of any kind, whether express or implied.
+No guarantee is made regarding functionality, correctness, reliability, suitability for any purpose,
+non-infringement, or the absence of defects.
+
+The entire risk related to the installation, configuration, operation, and use of this software
+remains solely with the user.
+
+In no event shall the author be liable for any damages, including but not limited to
+direct, indirect, incidental, consequential, special, exemplary, or punitive damages,
+loss of data, loss of profits, business interruption, or any other losses
+arising from the use or inability to use this software.
+
+There is no obligation to provide support, updates, bug fixes, maintenance,
+or continued development.
+Use of this software is entirely at your own risk.
+
+------------------------------------------------------------
+
+Hohenneuffen, 04 December 2026
+
+The Author and Owner
+Marco Scherzer
+
+
+
+
+
+
