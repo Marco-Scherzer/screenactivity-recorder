@@ -5,25 +5,39 @@
 <p align="center">
   <strong>Ultraworse Software — Legal Information</strong><br>
   All logos, templates, and documents associated with this work are protected by copyright.<br>
+<p align="center">
+  <img src="Ultraworse-Software-Logo0.jpg" width="200">
+</p>
+
+<p align="center">
+  <strong>Ultraworse Software — Legal Information</strong><br>
+  All logos, templates, and documents associated with this work are protected by copyright.<br>
   Exclusive author and owner: <strong>Marco Scherzer</strong> — All rights reserved.
 </p>
 
 <br>
 
-Screen-Activity-Recorder-v1.0-preAlpha-Windows-x64
+## Screen Activity Recorder v1.0 preAlpha for Windows x64 and .screenactivity File Format Specification
 
-## System Requirements
+### This release contains the following Defensive Publication–related files and documents:
 
-- Operating system: Microsoft Windows
-- Architecture: x64
-- Java installation: Not required
+- Screen-Activity-Recorder-v1.0-preAlpha-Windows-x64.zip 
+sha256: 241c34200a34c04f84e8a69c2f146fad9ecd60b28773b5d43d6a2670ab05b090
+System Requirements: Operating System: Microsoft Windows, Architecture: x64
 
-### This repository additionally contains the following Defensive Publication–related documents:
-- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.md
+- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.md 
+sha256: dd28cd9666bb0f80b5210729d63c0bb7e7bc584314b109fe556e8b81888a46c3
+
 - SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.pdf
-- Defensive Publication License 1.0.txt
+sha256: 347d4f01ee9b6a084e05b6f019d14125fed448306b4f16cc026d00a2efc4cd75)
 
-Defensive Publication License 1.0
+- Defensive Publication License 1.0.txt
+sha256: 7dcc2c17176c98468bfc69c5addb4b321aec5d76c60e7623a70d44b17102a3d4
+- README.md
+sha256: 37cc71a4b7c9a80b1f72902f9fa17b5dca759df2ee0d9b1bbd23994102cd677f
+
+# ------------------------------------------------------------
+## Defensive Publication License 1.0
 ------------------------------------------------------------
 
 License author: Marco Scherzer
