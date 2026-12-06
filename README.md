@@ -19,8 +19,8 @@ Screen-Activity-Recorder-v1.0-preAlpha-Windows-x64
 - Java installation: Not required
 
 ### This repository additionally contains the following Defensive Publication–related documents:
-- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1 - EN.md
-- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1 - EN.pdf
+- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.md
+- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.pdf
 - Defensive Publication License 1.0.txt
 
 Defensive Publication License 1.0
@@ -138,2830 +138,743 @@ Marco Scherzer
 
 ## SPECIFICATION
 
-**.screenactivity File Format, MSRec Recorder, and MSRecPlayer – Version 1.0**
+**SPECIFICATION**
 
-*Formal Overall Technical Specification*
+**.screenactivity File Format, MSRec Recorder, MSRecPlayer, and MSRecExtractor**
 
+*Version 1.2 · Implementation-aligned technical specification*
 
-
-| **Purpose Profile** **Lossless screen states · only relevant, stable screen actions for work logs · two-stage lossless compression · specialized action-oriented playback** |
-| --- |
-
-
-| **Document Status** | Complete formal initial edition of the overall technical contract |
+| **Status** | Complete revised edition aligned with the supplied current code baseline |
 | --- | --- |
-| **Reference Date** | December 4, 2026 |
-| **Format Profile** | ScreenActivity Version 8 / current writer: Type 6 |
-| **Implementation** | Java 11, Swing/AWT, Deflate |
-| **Author and Rights Holder** | Marco Scherzer Software Development |
+| **Reference date** | 2026-12-05 |
+| **Current format** | Container Version 10; first frame Type 6; subsequent changed frames Type 9 |
+| **Runtime** | Java 11; Swing/AWT; Robot screen capture; zlib/Deflate |
+| **Normative source** | Supplied allFiles.txt containing MSRec.java, MSRecPlayer.java, and MSRecExtractor.java |
+| **Author / rights holder** | Marco Scherzer Software Development |
 **Copyright © Marco Scherzer Software Development. All Rights Reserved.**
 
-# Table of Contents
-The following specification clauses are deliberately numbered individually. Each clause separates the subject, normative requirement, implementation reference, and implications for compatible implementations.
+This document describes a proprietary implementation. It is not an IETF publication and does not claim IETF consensus or standards-track status.
 
-**01. Document Status, scope and normative basis**
+# Abstract
+This document specifies the current ScreenActivity Version 10 container and the observable behavior of MSRec, MSRecPlayer, and MSRecExtractor. The current writer records full desktop samples, applies a configurable changed-pixel threshold and stability interval, writes the first accepted image as a hierarchical full state, and writes later accepted images as hierarchical deltas. Repeated delta leaves are referenced through an exact, collision-checked delta-layer dictionary. The document separates current normative behavior from historical compatibility and from explicitly future work.
+# Status of this document
+This is a private implementation specification. RFC-style organization, requirement words, terminology, binary grammar, security considerations, and conformance sections are used for precision. RFC 7322 is used only as a style reference. The supplied Java source remains authoritative when an accidental editorial conflict is found.
+# Conventions and requirement language
+The key words MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RECOMMENDED, NOT RECOMMENDED, MAY, and OPTIONAL are to be interpreted as normative requirement terms within this private specification. Numeric multi-byte values are big-endian unless a clause explicitly states otherwise. uint8 and uint16 denote unsigned interpretations of one and two bytes respectively.
+# Document scope
+The specification covers the .screenactivity byte stream, recorder sampling and filtering, Version 10 full-state and delta coding, dictionaries, reader and extractor behavior, playback timing and navigation, configuration persistence, desktop capture, and user-visible lifecycle behavior. It does not specify audio, input-event capture, encryption, cryptographic authenticity, or a semantic model of applications.
+# Implementation corrections relative to the supplied Version 1.1 document
+The current writer emits container Version 10, not Version 8.
 
-**02. Purpose of the Overall System**
+The first stored frame is Type 6, while later stored changes are Type 9 hierarchical deltas. The writer does not write every later image as a complete Type 6 tree.
 
-**03. Normative Terms and Keywords**
+Type 9 adds UNCHANGED, DELTA_DEFINITION, and DELTA_REFERENCE operations. Delta definitions contain a changed-pixel bit mask and the exact changed RGB values for one leaf region.
 
-**04. Product Scope**
+The stability default is 50 ms, is configurable from 1 through 60,000 ms, is shown in the GUI, and is persisted as recording.stabilityMillis.
 
-**05. System Components and Responsibilities**
+After the threshold is first reached, the implementation waits until the configured interval has elapsed but does not compare the current sample against a copied pending image. The test is still against the last written image. Thus the current code implements a time gate after threshold detection, not a candidate-image stability equivalence test.
 
-**06. Runtime Profile and Java Compatibility**
+The player and extractor accept Versions 1, 2, 5, 6, 7, 8, 9, and 10. Type 9 is supported.
 
-**07. File Identity and Media Designation**
+The extractor supports the Version 10 stream and is not limited to Version 7.
 
-**08. Byte Order and Primitive Data Types**
+The configuration filename is screenactivity-recorder.properties and includes path, project name, frame rate, minimum changed pixels, and stability milliseconds.
+# Table of contents
+1. Architecture and data model
 
-**09. String Encoding of the Version 8 Header**
+2. Capture and filtering
 
-**10. Pixel Model and Losslessness**
+3. Container and frame envelope
 
-**11. Time Base and UTC Semantics**
+4. Type 6 full-state coding
 
-**12. File Header Version 8**
+5. Type 9 hierarchical delta coding
 
-**13. Header Field MAGIC**
+6. Dictionary behavior
 
-**14. Header Field VERSION**
+7. Recorder lifecycle and configuration
 
-**15. Header Fields WIDTH and HEIGHT**
+8. Reader, player, and extractor
 
-**16. Header Field CAPTURES_PER_SECOND**
+9. Error handling, security, and performance
 
-**17. Header Field RECORDING_START_TIME**
+10. Conformance and future work
 
-**18. Header Field BRANDING**
+Appendix A. Binary grammar
 
-**19. Header Field TIMEZONE**
+Appendix B. Constants and defaults
 
-**20. Frame Sequence and End of File**
+Appendix C. Conformance checklist
 
-**21. Frame-Magic**
+Appendix D. Code-to-clause traceability
 
-**22. Frame Index**
+# 1. Architecture and data model
+**ScreenActivity is a timestamped sequence of accepted opaque RGB desktop states.**
+## Normative requirements
+The system MUST treat captured image content as opaque pixel data and MUST NOT infer application semantics, keyboard events, mouse events, window titles, or user intent.
 
-**23. Frame Timestamp**
+The file extension used by the recorder and file chooser is .screenactivity.
 
-**24. Frame Type**
+The current writer MUST write container Version 10.
 
-**25. Raw Length and Compressed Length**
+The first accepted state MUST be independently decodable as a Type 6 full-state tree. Later accepted states MUST be written as Type 9 deltas against the immediately preceding written state.
+## Implementation reality
+MSRec owns capture, session state, persistence, the recording list, and tray controls. MsrcWriter owns threshold evaluation, timing-gate state, full-state and delta serialization, zlib compression, and writer dictionaries. MsrcReader and MSRecExtractor reconstruct image states. MSRecPlayer adds indexing, navigation, timed playback, zoom, panning, overlays, and notices.
+## Interoperability and operational consequences
+A compatible implementation may use different internal classes, but byte order, field order, state reconstruction, dictionary IDs, timestamps, accepted version set, and failure boundaries must remain observable-equivalent.
+## Verification
+Write a new file and verify that the header version is 10.
 
-**26. Deflate Wrapper**
+Verify that the first physical frame is Type 6 and the next accepted changed frame is Type 9.
+# 2. Pixel model and losslessness
+**The stored image is opaque 24-bit RGB reconstructed into Java ARGB with an opaque alpha channel.**
+## Normative requirements
+Each stored color MUST contain exactly eight bits each for red, green, and blue in R-G-B order.
 
-**27. Frame Type 6: Overview**
+Alpha MUST NOT be serialized by Types 1, 2, 3, 6, or 9. A reader MUST reconstruct decoded pixels with alpha 0xFF where an ARGB representation is used.
 
-**28. SPLIT-Node**
+References MUST be accepted only after exact content comparison. Hash equality alone MUST NOT be treated as pixel equality.
 
-# Table of Contents (continued)
-**29. RAW-Node**
+Zlib/Deflate is lossless and MUST NOT change the uncompressed payload.
+## Implementation reality
+Robot capture is converted through BufferedImage.getRGB into int pixels. The writer emits the lower 24 bits as three bytes. Full-state references use two hash values only for lookup and confirm equality with Arrays.equals. Delta references likewise confirm both the bit mask and the color array with Arrays.equals.
+## Interoperability and operational consequences
+Losslessness applies to accepted captured states. It does not mean every scheduler sample is stored, because threshold and timing decisions can omit samples.
+## Verification
+Round-trip known RGB patterns including 0x000000, 0xFFFFFF, and mixed channel values.
 
-**30. REFERENCE-Node**
+Force hash candidates with unequal arrays and verify that they are not referenced.
+# 3. Capture area and recorder masking
+**The recorder captures one rectangular image covering the union of default graphics-device bounds.**
+## Normative requirements
+The capture width and height in the header MUST equal the dimensions of the union rectangle used for Robot capture.
 
-**31. Hierarchical Partitioning Invariants**
+Negative desktop origins MAY exist but are not stored separately; the container stores one contiguous matrix.
 
-**32. Region Keys and Hashing**
+When the recorder window is showing, the writer input MUST replace the recorder window area, expanded by 32 pixels and clipped to the image, with pixels from the last written state.
 
-**33. Dictionary Learning States**
+No masking is possible before the first state because no previous written state exists.
+## Implementation reality
+screenBounds unions GraphicsDevice default-configuration bounds. getRecorderAreaWithinCapture converts the live window position into capture-relative coordinates and expands all sides by 32 pixels. maskAreaWithRecordedPixels copies the previous written pixels into the current sample before changed-pixel analysis and serialization.
+## Interoperability and operational consequences
+The mask prevents the recorder interface from creating new recorded differences when the interface is visible. It does not redact other windows and is not a privacy feature.
+# 4. Scheduler and concurrency
+**Capture is driven by one fixed-rate daemon scheduler and guarded against overlap.**
+## Normative requirements
+The configured rate MUST be in the range 0.1 through 20.0 frames per second.
 
-**34. Deterministic Dictionary Synchronization**
+The period MUST be max(1, round(1,000,000,000 / fps)) nanoseconds.
 
-**35. Dictionary Memory Limit**
+The initial capture delay MUST be 300,000,000 nanoseconds.
 
-**36. Candidate Limit**
+A capture tick MUST return without work if recording is inactive or if busy.compareAndSet(false,true) fails.
 
-**37. First Image of a Session**
+The busy flag MUST be cleared in a finally path.
+
+Writer use, flush, replacement, and close MUST occur under writerLock.
+## Implementation reality
+The recorder uses a single-thread ScheduledExecutorService named msrc-capture. The busy guard is still meaningful for shutdown and callback overlap. The active writer is rechecked while holding writerLock so a scheduler callback cannot continue writing after pause or close has removed the writer.
+## Interoperability and operational consequences
+A late tick is skipped rather than queued as a second simultaneous full-screen operation.
+# 5. Relevance threshold
+**The pixel threshold is a count of exact per-position differences against the last written state.**
+## Normative requirements
+The configured minimum changed-pixel value MUST be clamped to at least 1 and MAY extend to Integer.MAX_VALUE.
 
-**38. Changed-pixels Count**
+The visible and persisted default MUST be 100 pixels.
 
-**39. Effective Relevance Threshold**
+If changedPixels is less than the configured threshold, the sample MUST NOT be written and pendingActive MUST be cleared.
 
-**40. Pending State**
+If changedPixels is zero, the sample is not counted by FrameResult as an ignored external change. A positive below-threshold difference is counted as ignored.
+## Implementation reality
+createChangeMap scans the full image and builds an integral count map while also counting all changed positions. The comparison base is previousCapturedPixels, which changes only after a frame is successfully serialized. There is no hidden minimum threshold such as 4096.
+## Interoperability and operational consequences
+The integral map later gives O(1) changed-pixel counts for rectangular tree nodes, but creation of the map is linear in total image pixels.
+# 6. Timing gate called stability
+**The current implementation uses a threshold-triggered elapsed-time gate rather than a copied candidate-image stability comparison.**
+## Normative requirements
+The configured stability interval MUST be clamped to the range 1 through 60,000 milliseconds.
 
-**41. Stability Check**
+The visible and persisted default MUST be 50 milliseconds.
 
-**42. Semantics of Relevant Screen Actions**
+On the first sample at or above the threshold while pendingActive is false, the writer MUST set pendingActive=true, set pendingSince to that sample time, and write no frame.
 
-**43. Recorder Window Masking**
+While pendingActive is true and time-pendingSince is below the configured interval, the writer MUST write no frame.
 
-**44. Multi-Monitor Capture Area**
+When pendingActive is true and the interval has elapsed, the writer MUST serialize the complete current sample as a Type 9 delta against the last written image, using the current sample timestamp.
 
-**45. Capture Scheduler**
+After a Type 9 write, pendingSince MUST be set to the current timestamp. pendingActive remains true until a later below-threshold sample clears it.
+## Implementation reality
+The code stores no pending pixel array and performs no second comparison against an original candidate. A changing video can therefore satisfy the timing gate as long as each observed sample remains at or above the threshold relative to the last written state. The term stability is a GUI and configuration name, but the exact semantics are the elapsed-time state machine above.
+## Interoperability and operational consequences
+This distinction is essential for accurate implementation. A replacement implementation that waits for pixel similarity to a candidate would behave differently and is not conformant to the current code.
+## Verification
+Set stability to 50 ms. Present an above-threshold sample, then another different above-threshold sample after 50 ms. Verify that the second current sample is written.
 
-**46. Busy Guard**
+Present any below-threshold sample and verify that the pending gate is cleared.
+# 7. File header
+**Version 10 retains the extended header layout introduced for versions 8 and later.**
+## Normative requirements
+The header fields MUST be written in this order: MAGIC:int32, VERSION:int32, WIDTH:int32, HEIGHT:int32, FPS:float64, START:int64, BRANDING:modified-UTF, TIMEZONE:modified-UTF.
 
-**47. Writer Synchronization**
+MAGIC MUST equal 0x4D535243, corresponding to ASCII MSRC.
 
-**48. Flush Behavior**
+VERSION MUST equal 10 for the current writer.
 
-**49. Recorder Session Model**
+BRANDING MUST be written with DataOutputStream.writeUTF. TIMEZONE MUST be the string UTC+00:00 and MUST also be written with writeUTF.
 
-**50. Start and Resume**
+The first frame MUST begin immediately after the second UTF field.
+## Implementation reality
+DataOutputStream makes all primitive multi-byte fields big-endian. Java modified UTF uses a two-byte unsigned length prefix and is not interchangeable with an arbitrary UTF-8 field without reproducing DataOutputStream semantics.
+## Interoperability and operational consequences
+Readers of Version 8 and later must derive dataStartPosition after reading both strings. Legacy accepted versions use the fixed 32-byte header position.
+# 8. Frame envelope
+**Every physical frame uses the same marker, index, timestamp, type, length fields, and compressed payload envelope.**
+## Normative requirements
+FRAME_MAGIC MUST equal 0x4652414D, corresponding to ASCII FRAM.
 
-**51. Pause**
+INDEX MUST be int64 and the current writer MUST increment it from zero for each physical frame written.
 
-**52. Save**
+TIMESTAMP MUST be int64 milliseconds supplied from System.currentTimeMillis for the accepted current sample.
 
-**53. Cancel**
+TYPE MUST be uint8.
 
-**54. Program Termination**
+RAW_LENGTH and COMPRESSED_LENGTH MUST be int32. COMPRESSED_LENGTH is the exact number of following bytes.
 
-**55. Configuration File**
+PAYLOAD MUST be a zlib-wrapped Deflate stream produced with Deflater.BEST_SPEED.
 
-**56. Project Name and File Safety**
+After inflation, the resulting byte count MUST equal RAW_LENGTH.
+## Implementation reality
+The writer builds an uncompressed payload in memory, closes the payload stream, deflates it, and writes the envelope followed by the compressed bytes. MSRec flushes the writer only when FrameResult.written is true. close also flushes before closing.
+## Interoperability and operational consequences
+The frame index is read but navigation is based on the reader-generated logical index. Type 7 may expand one physical frame into several logical steps for historical files.
+# 9. Type 6 full-state tree
+**Type 6 describes an entire image through a deterministic recursive quadtree-like subdivision.**
+## Normative requirements
+The Type 6 root MUST cover exactly WIDTH by HEIGHT.
 
-# Table of Contents (continued)
-**57. Storage and Filename**
+Allowed operations are REFERENCE=1, SPLIT=2, and RAW=3.
 
-**58. Recording List**
+SPLIT MUST divide w and h as w1=w/2, h1=h/2, w2=w-w1, h2=h-h1 and MUST encode children in top-left, top-right, bottom-left, bottom-right order.
 
-**59. Application Icon icon.ico**
+RAW MUST contain uint16 width, uint16 height, then 3*w*h RGB bytes in row-major order.
 
-**60. ICO Read Logic**
+A writer leaf is RAW when both width and height are at most 32 and no valid reference exists.
 
-**61. System-Tray Functionality**
+REFERENCE MUST contain one int32 full-state dictionary ID.
+## Implementation reality
+The first frame is Type 6 because no previous written pixels exist. encodeRegion tests an exact dictionary reference before deciding whether to split or emit RAW. Odd dimensions are fully covered by remainder widths and heights.
+## Interoperability and operational consequences
+Decoders must validate RAW dimensions and reference IDs before applying them.
+# 10. Full-state dictionary learning
+**Type 6 dictionary learning is implicit and deterministic.**
+## Normative requirements
+Each spatial tree region is keyed by width, height, hash A, and hash B.
 
-**62. Player Opening and Indexing Phase**
+The first unseen key MUST become a candidate if the candidate set is below 250,000 entries.
 
-**63. Player Version Compatibility**
+When the same key is encountered again and is not yet an ID, the exact region pixels MUST be stored if the 192 MiB pixel-memory budget permits.
 
-**64. Player Indexing Algorithm**
+The assigned ID MUST equal the dictionary list size before insertion.
 
-**65. Repeat Time Reconstruction**
+Only a later occurrence can be encoded as REFERENCE.
 
-**66. Decoder State**
+Writer and reader learning traversals MUST be equivalent for any Type 6 frame.
+## Implementation reality
+The budget counts four bytes per stored int pixel, not the three serialized color bytes. Once a region is stored, rememberTree returns for that region and does not recurse into its children for that traversal. Exact Array equality is checked before a stored ID is used by the writer.
+## Interoperability and operational consequences
+The current Version 10 writer normally invokes this learning path only for the initial Type 6 frame. It still matters for decoding historical and valid streams containing multiple Type 6 frames.
+# 11. Type 9 hierarchical delta tree
+**Type 9 represents changes from the immediately preceding decoded pixel state.**
+## Normative requirements
+The Type 9 root MUST cover WIDTH by HEIGHT and MUST be applied to an already initialized pixel state.
 
-**67. Forward Decoding**
+Allowed operations are UNCHANGED=4, DELTA_DEFINITION=5, DELTA_REFERENCE=6, SPLIT=2, and RAW=3.
 
-**68. Backward Seek**
+If a rectangular node contains zero changed pixels, the writer MUST emit UNCHANGED and no child payload.
 
-69. Compatibility Type 1
+If both axes are at most 32 pixels and the node contains changes, the writer MUST encode a delta leaf as a definition or reference.
 
-70. Compatibility Type 2
+Larger changed nodes MUST be split using the same dimensions and child order as Type 6.
 
-71. Compatibility Type 3
+RAW is a defensive fallback for a non-splittable changed region and contains complete RGB content for that region.
+## Implementation reality
+createChangeMap provides an integral image of changed positions relative to previousCapturedPixels. encodeDeltaRegion therefore avoids rescanning every pixel to count changes in every node. Empty branches become one-byte UNCHANGED operations, while only changed leaves carry changed-pixel information.
+## Interoperability and operational consequences
+Type 9 is lossless because unchanged pixels remain untouched and every changed position receives the exact current RGB value.
+# 12. Type 9 delta definitions
+**A delta definition stores the geometry-specific change mask and exact new colors for one leaf.**
+## Normative requirements
+DELTA_DEFINITION MUST begin with opcode 5 and an int32 ID.
 
-72. Compatibility Type 7
+The ID MUST equal the current delta-layer list size at definition time.
 
-**73. Player Window and Always-on-Top Behavior**
+The definition MUST then contain uint16 width, uint16 height, uint16 maskLength, mask bytes, int32 colorCount, and colorCount RGB triplets.
 
-**74. Player: Play, Pause, and Restart**
+maskLength MUST equal ceil(width*height/8) for streams emitted by the current writer.
 
-**75. Player: Single-Step Navigation**
+Bit i is mask[i>>>3] bit (i&7), where i advances in row-major order.
 
-**76. Player: Timeline**
+Colors MUST appear in the same row-major order as set bits in the mask.
+## Implementation reality
+For every changed pixel in a leaf, encodeDeltaLeaf sets one mask bit and appends the current pixel lower 24-bit RGB value. Unchanged positions contribute neither a color nor a mask bit. The reader walks the mask, consumes one color for each set bit, and rejects missing or unused colors.
+## Interoperability and operational consequences
+A delta layer is not a complete tile image. It is a reusable transformation consisting of changed positions plus replacement colors for a leaf of fixed width and height.
+# 13. Type 9 delta references
+**A delta reference reuses a previously defined, byte-equivalent leaf transformation.**
+## Normative requirements
+DELTA_REFERENCE MUST begin with opcode 6 followed by one int32 ID.
 
-**77. Player: Seek Concurrency**
+The ID MUST identify an already defined delta layer.
 
-**78. Playback Mode Action Mode**
+The referenced layer width and height MUST equal the dimensions of the current leaf node.
 
-**79. Playback Mode Emulate Original Speed**
+Writer lookup MUST include width, height, mask length, color length, two hashes, and exact equality of both mask and color arrays.
 
-**80. Speed Control**
+Applying a reference MUST perform the same pixel replacements as applying its original definition.
+## Implementation reality
+DeltaKey hashes the mask and color arrays. deltaIds maps a key to one or more candidate IDs so collisions remain possible without corruption. findDeltaLayer resolves candidates through Arrays.equals for both arrays. The decoder applies the stored mask and colors at the present spatial leaf coordinates.
+## Interoperability and operational consequences
+The same change pattern and colors can therefore be reused at another leaf of the same dimensions, even though its absolute screen coordinates differ.
+# 14. Delta-layer lifetime and memory behavior
+**The current delta dictionary is session-long and has no explicit memory bound.**
+## Normative requirements
+Delta-layer IDs MUST be monotonically assigned from zero in definition order.
 
-**81. Minimum Display Time**
+Delta definitions and references MUST remain valid until writer close or reader reset.
 
-**82. Time-Gap Notification**
+A reader reset for backward navigation MUST clear all delta layers and reconstruct them by decoding from dataStartPosition.
 
-**83. Chapter Extension**
+The current format contains no separate delta dictionary section and no eviction operation.
+## Implementation reality
+Unlike the full-state region dictionary, deltaLayers and deltaIds have no byte budget or candidate limit in the supplied code. Every distinct changed mask plus color sequence creates a new stored layer. For real video, small pixel differences can therefore keep creating new layers.
+## Interoperability and operational consequences
+This is an explicit current limitation, not an omitted requirement. A future bounded or externalized dictionary would require a new, precisely specified compatibility design.
+# 15. Recorder session lifecycle
+**A session owns one file and one writer across record and pause cycles.**
+## Normative requirements
+Start with no open session MUST create the date directory, a new Version 10 writer, and a new filename.
 
-**84. Time and Action Indicators**
+Pause MUST stop and clear the scheduler but MUST retain the writer, file, dictionaries, counters, and sessionOpen state.
 
-# Table of Contents (continued)
-**85. Branding and UTC Overlay**
+Resume MUST use the same writer and file.
 
-**86. Automatic Fit**
+Save MUST pause, close the writer, retain the file, clear session state, show the recorder window, and refresh the recording list.
 
-**87. Zoom Control**
+Cancel MUST require confirmation, pause, close the writer, delete the file if possible, reset counters, and refresh the list.
 
-**88. Anchor-Based Zoom**
+Exit with an open session MUST ask whether to retain or delete the current recording.
+## Implementation reality
+Capture settings and project name are disabled while a session is open, including while paused. This prevents a resumed session from silently changing the header frame rate or writer filter values. Save and Cancel share the same close path but differ in retention and counter reset behavior.
+# 16. Properties and GUI settings
+**Recorder settings are persisted in a UTF-8 properties-like text file.**
+## Normative requirements
+The file name MUST be screenactivity-recorder.properties in the current working directory.
 
-**89. Pan**
+The recognized keys are screenshot.targetDirectory, recording.projectName, recording.framesPerSecond, recording.minimumChangedPixels, and recording.stabilityMillis.
 
-**90. Rendering Quality**
+The defaults MUST be 20.0 fps, 100 changed pixels, 50 ms stability, and project name recording.
 
-**91. CenteredViewportLayout**
+The GUI MUST expose frame rate, minimum changed pixels, and stability milliseconds before a session opens.
 
-**92. Corrupted Files and Early Terminations**
+Changes to these controls MUST be saved through saveGuiSettings.
+## Implementation reality
+The code parses quoted or unquoted values, clamps numeric ranges, creates the target directory when configured, and rewrites the settings file. The stability control is a JSpinner from 1 through 60,000 ms. It sits beside the other recording controls and is disabled during an open session.
+## Interoperability and operational consequences
+The document intentionally describes the actual file name and all five keys. Earlier two-key descriptions are obsolete.
+# 17. File naming and recording list
+**Completed and current recordings use a normalized project prefix and a local-time filename.**
+## Normative requirements
+The session directory MUST be LocalDate.now().toString under the target directory.
 
-**93. Extractor**
+The filename MUST be projectName_yyyy-MM-dd_HH-mm-ss-SSS.screenactivity.
 
-**94. Privacy and Access Protection**
+Control characters, backslash, slash, colon, asterisk, question mark, quotation mark, angle brackets, and vertical bar MUST be replaced by underscore in the project name.
 
-**95. Integrity and Evidentiary Value**
+Whitespace MUST become underscore, duplicate underscores MUST collapse, and leading or trailing periods, underscores, and spaces MUST be removed.
 
-**96. Recorder Performance Profile**
+An empty normalized name MUST become recording.
 
-**97. Player Performance Profile**
+The recording list MUST recursively find regular .screenactivity files case-insensitively and sort by last-modified time descending.
+## Implementation reality
+Directory and filename timestamps use local system time. Container timestamps use epoch milliseconds and the player presents them explicitly as UTC. Each list row displays the relative path and size and provides Play and Delete actions.
+# 18. Icon and tray behavior
+**The recorder optionally loads icon.ico and provides a fallback tray image.**
+## Normative requirements
+The recorder MUST search for icon.ico in the current working directory.
 
-**98. Writer Conformance**
+The ICO directory MUST be interpreted little-endian for reserved, type, count, byte length, and offset fields.
 
-**99. Reader Conformance**
+Width or height byte zero MUST mean 256.
 
-**100. Round-Trip Acceptance**
+The entry with the largest valid width*height area MUST be passed to ImageIO.
 
-**101. Filter Acceptance**
+If no usable icon is loaded, the tray MUST use the internally drawn fallback image.
 
-**102. Player Acceptance**
+Tray controls MUST invoke the same Start/Pause/Resume, Cancel, Save, Show window, and Exit methods as the main window.
+## Implementation reality
+The tray popup is a Swing JPopupMenu shown through a one-pixel always-on-top JWindow. If SystemTray is unavailable, no tray is configured. If SystemTray.add fails, the tray owner is disposed and trayIcon is cleared.
+# 19. Reader version and type compatibility
+**Current readers explicitly accept a bounded set of historical container versions.**
+## Normative requirements
+MsrcReader and MSRecExtractor MUST accept container Versions 1, 2, 5, 6, 7, 8, 9, and 10.
 
-**103. Version Maintenance**
+Other versions MUST be rejected with an IOException.
 
-**104. Future Compatibility Non-Goals**
+For Version 8 and later, readers MUST read BRANDING and TIMEZONE before frames.
 
-**105. Final Overall Requirements**
+For earlier accepted versions, dataStartPosition MUST be 32 bytes.
 
-# 1. Document Status, scope and normative basis
+The current decoder supports frame Types 1, 2, 3, 6, 7, and 9.
 
+Unknown frame types MUST be rejected.
+## Implementation reality
+Type 1 is a complete pixel array. Type 2 consists of changed runs. Type 3 contains block-region definitions, references, and runs. Type 6 is the hierarchical full state. Type 7 repeats the existing state logically. Type 9 applies hierarchical deltas. The current writer emits only Types 6 and 9.
+# 20. Index construction and logical time
+**The player builds a logical timestamp list by scanning physical frame envelopes.**
+## Normative requirements
+Normal physical frames MUST contribute one timestamp to frameTimes.
 
-| **Subject** **Defines the scope, binding force, and normative basis of this specification.** |
-| --- |
-## Normative Requirements
-Defines the scope, binding force, and normative basis of this specification. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+A Type 7 payload MUST contain int32 repeat count n, where n is at least 1, and MUST contribute n logical timestamps.
 
-the normative basis comprise the specified here defined file format, the described state models, algorithms, user functions and error conditions.
+The historical repeat step MUST be max(1, round(1000/capturesPerSecond)) milliseconds.
 
-the specified writer creates ScreenActivity Version 8 and Frame-Type 6.
+Without a previous logical timestamp, the first repeat time MUST be timestamp-(n-1)*step.
 
-the specification describes all for Format, Recorder, Player and Extractor required rules immediately and without assumed supplementary documents.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+With a previous logical timestamp, the repeat sequence MUST begin one step after it.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+Each generated repeat timestamp MUST be clamped to the physical unit timestamp.
+## Implementation reality
+The index scan does not inflate ordinary frame payloads, but it does inflate Type 7 to read n. frameCount is the number of logical playback steps. The reader resets the decoder after indexing so first playback starts at dataStartPosition with empty dictionaries.
+# 21. Sequential decoding and seeking
+**Decoder state is intentionally sequential.**
+## Normative requirements
+Forward reading MUST decode every intermediate physical or logical step needed to reach the target.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+If targetFrame is less than or equal to decodedFrame, the reader MUST reset before decoding again.
 
-# 2. Purpose of the Overall System
+Reset MUST seek to dataStartPosition, allocate a fresh pixel matrix, clear historical region states, clear full-state dictionary state, clear delta layers, clear repeat state, and set decodedFrame to -1.
 
+The returned image MUST be a new BufferedImage.TYPE_INT_RGB populated from the current internal pixel matrix.
+## Implementation reality
+A direct byte seek to an arbitrary Type 6 or Type 9 frame would lack the earlier implicit dictionaries and prior pixel state. The current implementation therefore favors deterministic correctness over fast reverse seeking. The GUI runs seek work on a single background executor and disables relevant controls while seeking.
+# 22. Player timing modes
+**The player offers action-oriented timing and original-gap emulation.**
+## Normative requirements
+Action mode delay MUST be max(minimumDisplayMillis, round(1000/speed)) plus a one-time chapter extension when chapterBoost is active.
 
-| **Subject** **Describes ScreenActivity and MSRec as local System for lossless, action-oriented screen logs.** |
-| --- |
-## Normative Requirements
-Describes ScreenActivity and MSRec as local System for lossless, action-oriented screen logs. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+Original-speed delay MUST be max(minimumDisplayMillis, round(realGap/speed)).
 
-Recorded are relevant, stable screen states instead of of a continuous video stream.
+Speed choices MUST be 0.25x, 0.5x, 1x, 2x, 4x, and 8x.
 
-the main purpose is the later traceability of work steps, decisions, visible results and error states.
+Minimum display time MUST default to 1000 ms, with a range of 50 through 60,000 ms.
 
-compression reduces recurring image regions without loss the stored RGB-values.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+The effective speed label MUST show min(selectedSpeed, reference/minimumDisplayMillis), where reference is 1000 ms in action mode and the shortest positive recorded gap in original mode.
+## Implementation reality
+Changing speed can lower the minimum display time when required. Changing the minimum or mode can reduce the selected speed to the largest available choice that does not violate the minimum. Thus the displayed effective factor reflects the actual lower bound imposed by readability timing.
+# 23. Gap notice and chapter extension
+**Action mode can replace long idle time with a visible notice.**
+## Normative requirements
+The default notice threshold MUST be 2.0 seconds.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+The default notice duration MUST be 1000 ms and MAY be set to zero to disable the notice.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+The notice text MUST be HH:MM:SS without relevant screen changes skipped.
 
-# 3. Normative Terms and Keywords
+When a notice is displayed, the transition to the next state MUST occur after the notice duration and MUST set chapterBoost for that next state.
 
+The default chapter extension MUST be 1000 ms and MUST be consumed once.
+## Implementation reality
+Gap notices are absent in original-speed mode. The notice is painted by ImagePanel and cleared before advancing. The chapter extension gives the first visible state after a skipped gap additional display time in action mode.
+# 24. Player navigation and image presentation
+**Every navigation path targets the same logical-state decoder.**
+## Normative requirements
+Play MUST not start when there are no frames or when playback is already active.
 
-| **Subject** **Defines the interpretation of MUST, MUST NOT, SHOULD, SHOULD and MAY within this specification.** |
-| --- |
-## Normative Requirements
-Defines the interpretation of MUST, MUST NOT, SHOULD, SHOULD and MAY within this specification. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+Pause MUST stop the player scheduler, clear notices, and restore the Play label.
 
-MUST and MUST NOT designate requirements the described file contract.
+Restart MUST seek logical frame zero.
 
-SHOULD and SHOULD designate strong recommendations for compatible implementations.
+Previous and Next MUST pause first and clamp the target to the valid logical range.
 
-MAY describes optional implementation freedom without change the byte-stream semantics.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+The timeline MUST range from zero through min(Integer.MAX_VALUE, frameCount-1) and MUST seek only after the user stops adjusting it.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+At 100 percent zoom the image MUST be drawn without resampling. Other zoom levels use bicubic interpolation and quality rendering hints.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+Zoom control range MUST be 5 through 1600 percent; ImagePanel internally clamps to at least 10 percent.
+## Implementation reality
+The viewport layout centers images smaller than the viewport and keeps larger images scrollable. Mouse-wheel zoom uses factor 1.12 raised to the negative precise wheel rotation and attempts to preserve the image point under the cursor. Left-button drag pans only when the preferred image size exceeds the viewport on at least one axis.
+# 25. Branding and UTC overlay
+**The player paints provenance and recording time without modifying decoded pixels.**
+## Normative requirements
+The overlay MUST be drawn during painting rather than written into the decoded BufferedImage.
 
-# 4. Product Scope
+The timestamp format MUST be yyyy-MM-dd HH:mm:ss.SSS UTC+00:00 using ZoneOffset.UTC.
 
+Branding MUST originate from the header for Version 8 and later and be an empty string for older accepted versions.
 
-| **Subject** **Distinguishes the work-log system of Video-, Streaming-, Audio- and event recording from.** |
-| --- |
-## Normative Requirements
-Distinguishes the work-log system of Video-, Streaming-, Audio- and event recording from. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+Elapsed time MUST be max(0, frameTime-recordingStartTime), and total duration MUST be based on the final logical timestamp.
+## Implementation reality
+The player also displays Action N / total, elapsed / total, and the previous gap from the second state onward. Presentation overlays and quality scaling are non-destructive and do not alter extractor output.
+# 26. Extractor behavior
+**MSRecExtractor expands every supported logical state to a PNG file.**
+## Normative requirements
+The command line MUST require an input .screenactivity file and an output directory.
 
-ScreenActivity is no general Multimedia-Container.
+Output names MUST follow frame_%012d.png.
 
-the Format contains no audio track.
+The extractor MUST accept Versions 1, 2, 5, 6, 7, 8, 9, and 10 and Types 1, 2, 3, 6, 7, and 9.
 
-keyboard- and mouse events are not semantically logged; only visible follow can in stored states appear.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+Type 7 MUST output one PNG per repetition using frameIndex+repeat.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+Type 9 MUST use the same delta definition/reference semantics as the player.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+PNG output MUST contain the exact reconstructed RGB state without player overlay or scaling.
+## Implementation reality
+The extractor maintains historical region states, a hierarchical full-state dictionary, and deltaLayers across sequential frames. It reads the two UTF header fields for Version 8 or later. This makes it compatible with current Version 10 files.
+# 27. Structural validation and failures
+**Malformed input is rejected rather than silently repaired.**
+## Normative requirements
+Readers MUST reject incorrect file magic, unsupported version, incorrect frame marker, negative compressed length, inflation length mismatch, unknown type, unknown operation, invalid RAW dimensions, invalid delta definition ID order, absent reference ID, delta size mismatch, missing colors, unused colors, invalid run bounds, or regions outside the image.
 
-# 5. System Components and Responsibilities
+EOF is normal only when it occurs between complete physical frame units during sequential extraction or indexing.
 
+Player errors MUST pause playback and present the IOException message.
 
-| **Subject** **Assigns Recorder, writer, Player, reader, image display and Extractor clearly to.** |
-| --- |
-## Normative Requirements
-Assigns Recorder, writer, Player, reader, image display and Extractor clearly to. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+No heuristic resynchronization is specified.
+## Implementation reality
+The implementation performs many local checks but does not provide a checksum for each payload and does not cryptographically authenticate the file. A structurally plausible malicious file remains outside any authenticity guarantee.
+# 28. Privacy and security considerations
+**ScreenActivity stores screen contents and provides compression, not confidentiality or authenticity.**
+## Normative requirements
+The implementation MUST NOT be described as encrypted, signed, tamper-evident, or automatically redacted.
 
-MSRec controls recording, session, Storage, list, Tray and writer-lifecycle.
+Access control MUST be provided by the surrounding operating system, file permissions, storage encryption, and capture discipline.
 
-ScreenActivityWriter makes the relevance decision and serializes accepted states.
+The recorder-window mask MUST NOT be represented as general privacy masking.
 
-MSRecPlayer and ScreenActivityReader index, decode, schedule and display recordings.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+A compatible decoder SHOULD validate lengths and dimensions before allocation or copying.
+## Implementation reality
+Captured screens can contain sensitive data. The format has recognizable markers and lengths but no per-frame digest, hash chain, signature, encryption, or secure deletion. Cancel uses Files.deleteIfExists and does not guarantee physical erasure.
+# 29. Performance characteristics
+**Current cost is dominated by full-screen capture, full-image comparison, and storage of unique delta layers.**
+## Normative requirements
+Each sampled capture allocates or obtains a full image and produces a full int array.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+Each noninitial sample constructs a full integral change map in O(width*height) time and O((width+1)*(height+1)) integer memory.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+Tree node change counts then operate in O(1), while changed leaf encoding touches the leaf pixels.
 
-# 6. Runtime Profile and Java Compatibility
+Deflate is configured for BEST_SPEED rather than maximum compression.
 
+Backward seek requires reconstruction from the beginning.
 
-| **Subject** **Documents Java 11, Swing, AWT, Robot, JDK-data streams and Deflate as technical basis.** |
-| --- |
-## Normative Requirements
-Documents Java 11, Swing, AWT, Robot, JDK-data streams and Deflate as technical basis. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+No normative compression ratio or maximum recording duration is promised.
+## Implementation reality
+Mostly static application screens benefit from UNCHANGED branches, exact full-state references, and repeated delta references. Large video areas tend to create many changing masks and colors, increasing unique layer count and payload size. The current delta dictionary has no eviction or memory cap.
+# 30. Current limits for repeating real video
+**The current dictionaries recognize exact region content and exact delta transformations, not an approximate temporal video cycle.**
+## Normative requirements
+The current implementation MUST be described as exact and lossless; it MUST NOT merge nonidentical video states merely because they appear visually similar.
 
-the source baseline uses no language features above Java 11.
+Full-state references require exact region pixels. Delta references require exact leaf dimensions, mask, and replacement colors.
 
-AWT Robot captured the virtual screen rectangle.
+The current implementation contains no sequence dictionary, cycle detector, approximate state matcher, temporal grammar, or sequence-reference frame type.
 
-Swing provides Recorder- and player interface available; background work runs outside the EDT.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+Repeated video loops MAY therefore continue to add new delta layers and pixel data.
+## Implementation reality
+Real decoded video images are not necessarily pixel-identical on every loop. Small differences from decoding, presentation, timing, overlays, or unrelated screen regions alter changed masks or RGB arrays. The current dictionaries still recognize exact repeated regions and exact repeated leaf deltas, but they do not recognize the entire recurring temporal sequence as one reusable object.
+## Interoperability and operational consequences
+This clause prevents overclaiming the present format. It also explains why further tile refinement alone does not solve whole-loop reuse.
+# 31. Future direction: sequence or cycle detection
+**The next proposed optimization is temporal reuse above the existing spatial and delta coding layers.**
+## Normative requirements
+This section is informative and MUST NOT be interpreted as behavior already implemented by Version 10.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+A future design should identify recurring sequences over reconstructed or equivalence-classed screen states, not merely split leaves into smaller tiles.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+Once a previously known state sequence is recognized again, a future format should be able to store a sequence reference together with timing information instead of storing new pixel payloads for all repeated sequence members.
 
-# 7. File Identity and Media Designation
+Any such extension MUST define state identity, allowed tolerance if any, collision protection, sequence boundaries, overlap behavior, timing reconstruction, seeking, memory limits, and backward compatibility.
 
+If sequence references change the byte-stream contract, they require a new format version or an explicitly detectable new frame type.
+## Implementation reality
+Outlook: Real video frames are not pixel-identical in every loop. Small differences caused by video decoding, rendering, timing, or other screen regions continually create new layers. The current dictionary therefore recognizes many repetitions, but not the complete recurring video sequence. The next necessary step is not further tile refinement, but sequence or cycle detection over the resulting screen states. Once an already known sequence is recognized again, it should be stored only as a sequence reference plus timing information. Only then can another video loop be added with practically no new pixel data.
+## Interoperability and operational consequences
+The future mechanism must preserve the project’s exact reconstruction guarantees or clearly define a separate equivalence profile. It must not silently reinterpret Version 10.
+# 32. Version maintenance
+**Format changes are explicit and versioned.**
+## Normative requirements
+Existing version semantics MUST NOT be changed retroactively.
 
-| **Subject** **Defines file extension, Magic, Version and basic recognition rules.** |
-| --- |
-## Normative Requirements
-Defines file extension, Magic, Version and basic recognition rules. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+Changes to header fields, frame envelope, operation values, dictionary synchronization, or delta application require an explicit compatibility decision.
 
-file extension:.screenactivity.
+New readers SHOULD list accepted versions and types explicitly.
 
-Magic: 0x53435241, correspondingly ASCII SCRA.
+Optional future structures MUST be self-identifying and length-bounded.
 
-a different Magic MUST as not-MS​​RC-File rejected are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+Writer and reader changes MUST be tested together with the extractor.
+## Implementation reality
+Version 10 is the current write baseline in the supplied code. Versions 8 and 9 remain accepted historical inputs but are not the current output contract. The specification distinguishes container version from document version 1.2.
+# 33. Writer conformance
+**A conforming Version 10 writer reproduces the observable current byte and state contract.**
+## Normative requirements
+It MUST emit the Version 10 header and exact frame envelope.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+It MUST emit Type 6 for the first accepted state and Type 9 for later accepted changes.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+It MUST implement the changed-pixel threshold and elapsed-time gate exactly as specified.
 
-# 8. Byte Order and Primitive Data Types
+It MUST maintain previousCapturedPixels as the last written image, not the last sampled image.
 
+It MUST assign delta IDs in definition order and confirm exact equality before referencing.
 
-| **Subject** **defines Big Endian, int32, int64, float64, uint8 and uint16 fest.** |
-| --- |
-## Normative Requirements
-defines Big Endian, int32, int64, float64, uint8 and uint16 fest. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+It MUST emit current sample timestamps for written frames.
+## Implementation reality
+Alternative internal data structures are allowed only when output and decisions remain equivalent for the same sample sequence and configuration.
+# 34. Reader conformance
+**A conforming reader reconstructs every supported logical state and rejects malformed structures.**
+## Normative requirements
+It MUST read the correct data start for the container version.
 
-Java DataOutputStream and RandomAccessFile use for multibyte values Big Endian.
+It MUST apply Type 9 against the prior reconstructed pixel state.
 
-Frame-types and Opcodes are as individual unsigned bytes interpreted.
+It MUST preserve delta definitions until reset and rebuild them by sequential decode after reset.
 
-RAW-widthn and -heightn are with writeShort/readUnsignedShort transmitted.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+It MUST validate IDs, dimensions, and color consumption.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+It MUST keep presentation overlays separate from decoded pixels.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+Unknown versions, types, or operations MUST fail explicitly.
+## Implementation reality
+For interoperability, output image RGB values and logical timestamps are the primary observable results. Internal object identity and GUI styling are not normative.
+# 35. Acceptance tests
+**Conformance requires deterministic tests at format, filter, dictionary, and UI boundaries.**
+## Normative requirements
+A round-trip test MUST compare all RGB positions for the first Type 6 state and multiple Type 9 states.
 
-# 9. String Encoding of the Version 8 Header
+A delta-reference test MUST cause one definition and a later exact reference and verify identical reconstruction.
 
+A collision-safety test MUST prove unequal arrays are not referenced solely from equal candidate keys.
 
-| **Subject** **Specifies Branding and time zone identifier as Java Modified UTF-8 with 16-bits-length prefix.** |
-| --- |
-## Normative Requirements
-Specifies Branding and time zone identifier as Java Modified UTF-8 with 16-bits-length prefix. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+A timing-gate test MUST distinguish the current elapsed-time gate from candidate-image stability matching.
 
-the fields are by writeUTF written and readUTF read.
+A backward-seek test MUST match a fresh sequential decode.
 
-the data start is therefore not as fixed byte position assumed.
+An extractor test MUST compare PNG RGB data with player-decoded RGB data before overlays.
 
-reader must the file pointer after two UTF-Fieldern as dataStartPosition use.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+A malformed-stream suite MUST cover markers, lengths, IDs, operation values, dimensions, and color counts.
+## Implementation reality
+Compression size is useful operational evidence but is not a conformance criterion. The decoded state and logical timing are normative.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+# Appendix A. Compact binary grammar
+ScreenActivity10 = MAGIC:int32 VERSION:int32 WIDTH:int32 HEIGHT:int32 FPS:float64 START:int64 BRANDING:MUTF TIMEZONE:MUTF FRAME*
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+FRAME = FRAME_MAGIC:int32 INDEX:int64 TIMESTAMP:int64 TYPE:uint8 RAW_LENGTH:int32 COMPRESSED_LENGTH:int32 PAYLOAD:octet[COMPRESSED_LENGTH]
 
-# 10. Pixel Model and Losslessness
+PAYLOAD = zlib-deflate(RAW_PAYLOAD), where len(RAW_PAYLOAD) = RAW_LENGTH
 
+TYPE6 = FULL_NODE(WIDTH, HEIGHT)
 
-| **Subject** **Defines the stored image content as opaque 24-bits-RGB without lossy quantization.** |
-| --- |
-## Normative Requirements
-Defines the stored image content as opaque 24-bits-RGB without lossy quantization. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+FULL_NODE(w,h) = FULL_REFERENCE | SPLIT(FULL_NODE TL, TR, BL, BR) | FULL_RAW
 
-Internal Java-pixels are as 0xAARRGGBB before.
+FULL_REFERENCE = 0x01 DICTIONARY_ID:int32
 
-in the Payload are R, G and B each with eight bits written; Alpha is not stored.
+SPLIT = 0x02 child1 child2 child3 child4
 
-the Decoder reconstructs Alpha as 0xFF; stored RGB-values remain exactly.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+FULL_RAW = 0x03 WIDTH:uint16 HEIGHT:uint16 RGB:octet[3*WIDTH*HEIGHT]
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+TYPE9 = DELTA_NODE(WIDTH, HEIGHT)
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+DELTA_NODE(w,h) = UNCHANGED | DELTA_DEFINITION | DELTA_REFERENCE | SPLIT(DELTA_NODE TL, TR, BL, BR) | DELTA_RAW
 
-# 11. Time Base and UTC Semantics
+UNCHANGED = 0x04
 
+DELTA_DEFINITION = 0x05 ID:int32 WIDTH:uint16 HEIGHT:uint16 MASK_LENGTH:uint16 MASK:octet[MASK_LENGTH] COLOR_COUNT:int32 RGB:octet[3*COLOR_COUNT]
 
-| **Subject** **Defines recording start time and Frame Timestamp as milliseconds since Unix-epoch.** |
-| --- |
-## Normative Requirements
-Defines recording start time and Frame Timestamp as milliseconds since Unix-epoch. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+DELTA_REFERENCE = 0x06 ID:int32
 
-Version 8 writes additionally the string UTC+00:00.
+DELTA_RAW = 0x03 WIDTH:uint16 HEIGHT:uint16 RGB:octet[3*WIDTH*HEIGHT]
 
-Frame Timestamp are with System.currentTimeMillis captured.
+MUTF = Java DataOutputStream.writeUTF representation
+# Appendix B. Constants and defaults
 
-the Player formats the time explicitly in ZoneOffset.UTC with milliseconds.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+| **Item** | **Value** | **Scope** | **Implementation note** |
+| --- | --- | --- | --- |
+| File magic | 0x4D535243 | All versions | ASCII MSRC |
+| Frame magic | 0x4652414D | All frames | ASCII FRAM |
+| Current version | 10 | Writer | int32 |
+| First current type | 6 | First state | Hierarchical full state |
+| Later current type | 9 | Changed states | Hierarchical delta |
+| Leaf size | 32 × 32 max | Types 6 and 9 | Both axes must be <=32 |
+| Full dictionary budget | 192 MiB | Type 6 | Four bytes per stored int pixel |
+| Full candidate limit | 250,000 | Type 6 | No new candidates after limit |
+| Delta dictionary budget | None | Type 9 | Current implementation |
+| Default fps | 20.0 | Recorder GUI/properties | Range 0.1 to 20.0 |
+| Default changed pixels | 100 | Recorder GUI/properties | Minimum 1 |
+| Default stability | 50 ms | Recorder GUI/properties | Range 1 to 60,000 |
+| Initial scheduler delay | 300 ms | Recorder | Fixed |
+| Recorder mask margin | 32 px | Recorder window | Clipped to image |
+| Deflate level | BEST_SPEED | All current payloads | zlib wrapper |
+# Appendix C. Conformance checklist
+☐ Header magic, Version 10, dimensions, frame rate, start time, Branding, and UTC+00:00 are written in order.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+☐ First physical frame is Type 6; subsequent accepted current frames are Type 9.
 
-# 12. File Header Version 8
+☐ Frame lengths and inflated lengths are validated.
 
+☐ First image bypasses threshold timing and initializes previousCapturedPixels.
 
-| **Subject** **Specifies the complete field sequence the current Containers.** |
-| --- |
-## Normative Requirements
-Specifies the complete field sequence the current Containers. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+☐ Changed-pixel comparison base is the last written image.
 
-field sequence: Magic, Version, width, height, Captures-per-second, recording start time, Branding, time zone.
+☐ Below-threshold samples clear pendingActive.
 
-width and height describe the entire virtual capture area.
+☐ Timing gate uses pendingSince and writes the current sample after elapsed time.
 
-after the time zone field follow immediately the frame units.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+☐ Type 6 child order and odd-dimension coverage are correct.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+☐ Type 6 references require exact region equality.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+☐ Type 9 UNCHANGED branches preserve prior pixels.
 
-# 13. Header Field MAGIC
+☐ Delta definitions validate ID order, dimensions, mask, and color count.
 
+☐ Delta references validate ID and leaf dimensions.
 
-| **Subject** **Defines 0x53435241 as mandatory 32-bits-identifier.** |
-| --- |
-## Normative Requirements
-Defines 0x53435241 as mandatory 32-bits-identifier. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+☐ Delta colors are consumed exactly once per set mask bit.
 
-the identifier is first written and first validated.
+☐ Backward seek clears and rebuilds all implicit state.
 
-It serves the rapid type check, not the cryptographic integrity.
+☐ Player and extractor accept Versions 1, 2, 5, 6, 7, 8, 9, and 10.
 
-A reader may when invalid identifier no additional ScreenActivity-Interpretation attempt.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
+☐ Extractor supports Type 9 and emits overlay-free lossless PNG states.
 
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
+☐ GUI exposes and persists 50 ms default stability.
 
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
+☐ No claim of implemented sequence or cycle detection remains in current normative clauses.
 
-# 14. Header Field VERSION
+☐ Future video-cycle reuse is labeled informative and unimplemented.
+# Appendix D. Code-to-clause traceability
 
 
-| **Subject** **Defines the current write version 8 and the readable by the Player readable historical versions.** |
-| --- |
-## Normative Requirements
-Defines the current write version 8 and the readable by the Player readable historical versions. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
+| **Source location** | **Specified responsibility** |
+| --- | --- |
+| MSRec.loadPath / saveProperties | Settings filename, five keys, defaults, ranges, and persistence. |
+| MSRec.createGui / updateControls | GUI controls, stability configuration, and open-session disabling. |
+| MSRec.record / capture / pause / stopRecording / shutdown | Session lifecycle, scheduler, busy guard, locking, flush, save, cancel, and exit. |
+| MsrcWriter.writeFrame | Threshold comparison, pending timing gate, current-sample timestamp, and first-state behavior. |
+| MsrcWriter.writeChangedFrame | Type 6 first state, Type 9 subsequent deltas, frame envelope, Deflate, and previous state update. |
+| MsrcWriter.encodeRegion / rememberTree | Full-state tree, exact references, candidate learning, limits, and IDs. |
+| MsrcWriter.createChangeMap / encodeDeltaRegion / encodeDeltaLeaf | Integral change map, UNCHANGED branches, delta definitions, and references. |
+| MsrcReader.open / buildIndex / resetDecoder / decodeNextFrame | Accepted versions, data start, logical timestamps, sequential state, types, and reset. |
+| MsrcReader.decodeHierarchicalDelta / applyDeltaLayer | Type 9 validation and reconstruction. |
+| PlaybackWindow | Timing modes, notices, chapter extension, navigation, seek concurrency, zoom, and pan. |
+| ImagePanel | Lossless 100% display, scaled rendering, notice, Branding, and UTC overlay. |
+| MSRecExtractor | Accepted versions and types, sequential decode, repeat expansion, and PNG output. |
+# Document conclusion
+The current Version 10 implementation is a lossless state recorder with exact spatial full-state reuse and exact hierarchical delta reuse. Its present treatment of repeated video is limited by exact mask-and-color identity and by the absence of temporal sequence recognition. The correct future direction is therefore a separately specified sequence or cycle layer over reconstructed screen states, not an unbounded increase in tile refinement. Such an extension must preserve deterministic reconstruction, timing, seeking, bounded resource behavior, and explicit version compatibility.
 
-the current writer MUST the int32-value 8 write.
-
-the current Player accepts 1, 2, 5, 6, 7 and 8.
-
-not listed versions are with IOException rejected.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 15. Header Fields WIDTH and HEIGHT
-
-
-| **Subject** **Defines image dimensions and their use when allocation and region validation.** |
-| --- |
-## Normative Requirements
-Defines image dimensions and their use when allocation and region validation. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-both values are int32.
-
-the pixel count is with Math.multiplyExact calculates.
-
-all decoded regions must within the resulting image matrix are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 16. Header Field CAPTURES_PER_SECOND
-
-
-| **Subject** **If differs planned sampling rate of the number actually gespeicherter states.** |
-| --- |
-## Normative Requirements
-If differs planned sampling rate of the number actually gespeicherter states. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the value is float64.
-
-It serves when historical Repeat-units for synthetic time reconstruction.
-
-It guarantees not, that per second correspondingly many frame units stored are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 17. Header Field RECORDING_START_TIME
-
-
-| **Subject** **Defines the session start as int64 UTC milliseconds.** |
-| --- |
-## Normative Requirements
-Defines the session start as int64 UTC milliseconds. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the Player calculates elapsed time relative to this value.
-
-total duration is time the last logical Frames minus recording start time.
-
-Negative results are in the display to null clamped.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 18. Header Field BRANDING
-
-
-| **Subject** **Documents the stored provenances- and rights notice.** |
-| --- |
-## Normative Requirements
-Documents the stored provenances- and rights notice. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the writer stores the constant branding text.
-
-the Player displays Branding as Overlay, without the recorded pixels to alter.
-
-legacy files without Field provide a empty string.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 19. Header Field TIMEZONE
-
-
-| **Subject** **Defines the current string field UTC+00:00.** |
-| --- |
-## Normative Requirements
-Defines the current string field UTC+00:00. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the current reader reads and discards the field content technically.
-
-the player display uses independently of it explicitly UTC.
-
-the Field is part the Version-8-Headers and may during parsing not omitted are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 20. Frame Sequence and End of File
-
-
-| **Subject** **Defines the File as sequential sequence self-describing frame envelopes until EOF.** |
-| --- |
-## Normative Requirements
-Defines the File as sequential sequence self-describing frame envelopes until EOF. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-There exists in the current contract no embedded end index.
-
-the file pointer for next unit yields itself from header size and compressedLength.
-
-EOF after a completely gelesenen unit terminates the indexing normal.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 21. Frame-Magic
-
-
-| **Subject** **Defines 0x4652414D as 32-bits-Marker each frame unit.** |
-| --- |
-## Normative Requirements
-Defines 0x4652414D as 32-bits-Marker each frame unit. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the Marker equals ASCII FRAM.
-
-a deviation is as corrupted File treated.
-
-the Marker enables structural synchronization check, replaced however no checksum.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 22. Frame Index
-
-
-| **Subject** **Defines the int64-Index in the frame header.** |
-| --- |
-## Normative Requirements
-Defines the int64-Index in the frame header. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the writer counts from null ascending.
-
-the current reader reads the Field, uses for navigation but its logical Index.
-
-when Repeat-units can physicalr and logical step differ.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 23. Frame Timestamp
-
-
-| **Subject** **Defines the int64-capture time each physical state.** |
-| --- |
-## Normative Requirements
-Defines the int64-capture time each physical state. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Confirmed Pending-states retained the original capture time.
-
-the Player builds from it frameTimes to.
-
-time gaps are as difference adjacent logical timestamps calculates.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 24. Frame Type
-
-
-| **Subject** **Defines the uint8-Field for selection the Payload-Decoders.** |
-| --- |
-## Normative Requirements
-Defines the uint8-Field for selection the Payload-Decoders. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the current writer writes exclusively Type 6.
-
-the Player decoded Type 1, 2, 3, 6 and 7.
-
-unknown values must to a explicit termination lead.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 25. Raw Length and Compressed Length
-
-
-| **Subject** **Specifies the two int32-length fields and their validation requirements.** |
-| --- |
-## Normative Requirements
-Specifies the two int32-length fields and their validation requirements. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-rawLength is the expected length the uncompressed Payloads.
-
-compressedLength determines exactly the from the File to read byte count.
-
-after Inflate MUST the actuallye length rawLength match.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 26. Deflate Wrapper
-
-
-| **Subject** **Defines Zlib/Deflate as second lossless compression stage.** |
-| --- |
-## Normative Requirements
-Defines Zlib/Deflate as second lossless compression stage. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the writer uses Deflater.BEST_SPEED.
-
-the reader uses InflaterInputStream.
-
-compression ratio is not normative; the decompressed Payload is normative.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 27. Frame Type 6: Overview
-
-
-| **Subject** **Specifies the current hierarchical complete-state tree.** |
-| --- |
-## Normative Requirements
-Specifies the current hierarchical complete-state tree. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the tree describes after decoding the complete screen image.
-
-Node consist from REFERENCE, SPLIT or RAW.
-
-the root covers always width times height the Headers.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 28. SPLIT-Node
-
-
-| **Subject** **Defines Opcode 2 and the recursive spatial partitioning.** |
-| --- |
-## Normative Requirements
-Defines Opcode 2 and the recursive spatial partitioning. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-w1=w/2, h1=h/2, w2=w-w1, h2=h-h1.
-
-child order is top-left, top-right, bottom-left, bottom-right.
-
-Odd dimensions remain by the remaining dimensions completely covered.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 29. RAW-Node
-
-
-| **Subject** **Defines Opcode 3, region dimensions and RGB-order.** |
-| --- |
-## Normative Requirements
-Defines Opcode 3, region dimensions and RGB-order. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Payload: uint16 width, uint16 height, then row-wise RGB-triplets.
-
-decoded dimensions must exactly the readable by the tree erwarteten dimensions match.
-
-the writer uses RAW, if both axes at most 32 pixels large are and no reference exists.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 30. REFERENCE-Node
-
-
-| **Subject** **Defines Opcode 1 and Dictionary-ID.** |
-| --- |
-## Normative Requirements
-Defines Opcode 1 and Dictionary-ID. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Payload is a int32-ID.
-
-the ID MUST to a already synchron learned region matching Dimension display.
-
-Missing or outside the list located IDs are format error.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 31. Hierarchical Partitioning Invariants
-
-
-| **Subject** **Formalizes coverage, order and termination the recursion tree.** |
-| --- |
-## Normative Requirements
-Formalizes coverage, order and termination the recursion tree. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-child rectangles may itself not overlap and must the parent rectangle completely abdecken.
-
-when positive initial size terminates the halving an a RAW-capable leaf.
-
-writer and reader must identical partitioning rules use.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 32. Region Keys and Hashing
-
-
-| **Subject** **Describes the two 64-bits-hash values together with width and height.** |
-| --- |
-## Normative Requirements
-Describes the two 64-bits-hash values together with width and height. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the key consists from w, h, Hash A and Hash B.
-
-hash values serve only for candidate lookup.
-
-the writer confirms a reference additionally with Arrays.equals and remains thereby against hash collisions content-wise safe.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 33. Dictionary Learning States
-
-
-| **Subject** **Defines the transition unknown to candidate to Dictionary-entry.** |
-| --- |
-## Normative Requirements
-Defines the transition unknown to candidate to Dictionary-entry. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-First occurrence is as candidate remembered.
-
-On the next same occurrence is the region captured, provided that the budget permits.
-
-Only later occurrence can as REFERENCE encoded are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 34. Deterministic Dictionary Synchronization
-
-
-| **Subject** **Specifies the implicit mirroring without separate Dictionary-section.** |
-| --- |
-## Normative Requirements
-Specifies the implicit mirroring without separate Dictionary-section. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-after each Type-6-state lead writer and reader same tree traversal from.
-
-ID is the current list size zum capture time.
-
-Abweichende learning rules would all subsequent references unusable machen.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 35. Dictionary Memory Limit
-
-
-| **Subject** **Defines 192 MiB as maximum pixel budget for stored regions.** |
-| --- |
-## Normative Requirements
-Defines 192 MiB as maximum pixel budget for stored regions. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-budget calculation is w times h times four bytes.
-
-is the budget exceeded, is performed no additional recording this region.
-
-the decodability remains preserved, because RAW/SPLIT still possible are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 36. Candidate Limit
-
-
-| **Subject** **Defines 250.000 as maximum number remembered, not yet not learned key.** |
-| --- |
-## Normative Requirements
-Defines 250.000 as maximum number remembered, not yet not learned key. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-after reaching the limit are additional candidates not added.
-
-Existing Dictionary-entries remain usable.
-
-the limit protects the running process before unbounded metadata growth.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 37. First Image of a Session
-
-
-| **Subject** **Defines the first accepted state as immediately to written complete state.** |
-| --- |
-## Normative Requirements
-Defines the first accepted state as immediately to written complete state. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the number changed pixels equals the entiren image area.
-
-stability waiting period is during first image not applied.
-
-the state initializes previousCapturedPixelss and the Dictionary-learning sequence.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 38. Changed-pixels Count
-
-
-| **Subject** **Specifies countChanged as exact comparison all positions.** |
-| --- |
-## Normative Requirements
-Specifies countChanged as exact comparison all positions. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Two pixels are considered as different, if their int-values differ.
-
-the count compares the current sample state with the last written state.
-
-It is a relevance metric, no spatial segmentation.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 39. Effective Relevance Threshold
-
-
-| **Subject** **Defines max(user value, 4096) as effective tolerance.** |
-| --- |
-## Normative Requirements
-Defines max(user value, 4096) as effective tolerance. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the visible Default the user is 100 pixels.
-
-the internallye minimum tolerance prevents in the current baseline a effective threshold below 4096.
-
-changes below the tolerance are not written and clear a Pending-candidates.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 40. Pending State
-
-
-| **Subject** **Defines the provisional recording a greateren change.** |
-| --- |
-## Normative Requirements
-Defines the provisional recording a greateren change. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-A new candidate is copied as a complete int array.
-
-pendingSince and pendingCaptureTime preserved the sample time.
-
-the candidate is not yet no Frame and can by additional instability replaced are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 41. Stability Check
-
-
-| **Subject** **Defines 500 ms minimum stability before the write.** |
-| --- |
-## Normative Requirements
-Defines 500 ms minimum stability before the write. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-If differs itself the next Sample readable by the candidates by more as the tolerance, starts the waiting period again.
-
-remains the difference within the tolerance, runs the waiting period continues.
-
-after at least 500 ms is the pending state with its original timestamp written.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 42. Semantics of Relevant Screen Actions
-
-
-| **Subject** **Assigns the filtering the logging purpose to.** |
-| --- |
-## Normative Requirements
-Assigns the filtering the logging purpose to. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Relevance is not from input devices, window titles or application classes derived.
-
-Relevant means in the current Algorithmus: sufficiently large and sufficiently stable visible change.
-
-Short animations, cursor movements and transient menus are thereby typically not as separate state confirms.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 43. Recorder Window Masking
-
-
-| **Subject** **Defines the neutralization sichtbarer self-generated changes the recorder.** |
-| --- |
-## Normative Requirements
-Defines the neutralization sichtbarer self-generated changes the recorder. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Ist the window visible, is its region relative for capture area determines.
-
-the region is by 32 pixels expanded and to the image boundaries clipped.
-
-current pixels are there before comparison and encoding by pixels the last written state replaced.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 44. Multi-Monitor Capture Area
-
-
-| **Subject** **Defines the bounding union rectangle all Default-graphics configurations.** |
-| --- |
-## Normative Requirements
-Defines the bounding union rectangle all Default-graphics configurations. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Negative desktop coordinates are possible.
-
-the Container stores a single contiguous image matrix.
-
-Physical monitor boundaries and individual scaling values are not separately serializes.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 45. Capture Scheduler
-
-
-| **Subject** **Specifies fixed Rate, initial delay and thread profile.** |
-| --- |
-## Normative Requirements
-Specifies fixed Rate, initial delay and thread profile. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-period is rounded 1.000.000.000/fps nanoseconds, at least 1 ns.
-
-initial delay is 300 ms.
-
-the Single-thread-scheduler uses a daemon thread screenactivity-capture.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 46. Busy Guard
-
-
-| **Subject** **Defines the prevention overlapping full-screen processing operations.** |
-| --- |
-## Normative Requirements
-Defines the prevention overlapping full-screen processing operations. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-capture starts only after successful compareAndSet(false,true).
-
-A concurrent Tick returns back, instead of work to queue.
-
-finally sets busy independently readable by the result back.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 47. Writer Synchronization
-
-
-| **Subject** **Defines writerLock for generation, write and closing.** |
-| --- |
-## Normative Requirements
-Defines writerLock for generation, write and closing. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-the active writer is within the lock validated.
-
-after Pause or Shutdown may no already scheduled capture run continues write.
-
-closing sets the Field writer to null, before close executed is.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 48. Flush Behavior
-
-
-| **Subject** **Defines immediate Flush after each actually written Frame.** |
-| --- |
-## Normative Requirements
-Defines immediate Flush after each actually written Frame. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-FrameResult.written controls the Flush.
-
-Ignored Samples trigger no Flush from.
-
-close results also flush and then close from.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 49. Recorder Session Model
-
-
-| **Subject** **Specifies Ready, Recording, Paused and Finished.** |
-| --- |
-## Normative Requirements
-Specifies Ready, Recording, Paused and Finished. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-running describes active scheduler operation.
-
-sessionOpen describes a not yet open File and writer-session.
-
-Pause terminates only the scheduler; Save or Cancel terminates the session.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 50. Start and Resume
-
-
-| **Subject** **Defines generation a new File only when closed session.** |
-| --- |
-## Normative Requirements
-Defines generation a new File only when closed session. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Start creates daily folder and writer.
-
-Resume uses same File, same writer and the existing Dictionary-state.
-
-during openr session remain frequency, threshold and Project Name disabled.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 51. Pause
-
-
-| **Subject** **Defines Pause as recording stop without completion.** |
-| --- |
-## Normative Requirements
-Defines Pause as recording stop without completion. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-running is false.
-
-the current scheduler is shutdownNow terminates.
-
-File, writer, already stored Frames and sessionOpen remain preserved.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 52. Save
-
-
-| **Subject** **Defines Save as successful session completion.** |
-| --- |
-## Normative Requirements
-Defines Save as successful session completion. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-recording is pauses, writer closed and File retained.
-
-Status changes to Recording completed.
-
-window and Recording List are updated.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 53. Cancel
-
-
-| **Subject** **Defines Cancel as confirmation-required discarding.** |
-| --- |
-## Normative Requirements
-Defines Cancel as confirmation-required discarding. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-before the deletion appears a Yes/No-prompt.
-
-when confirmation is writer closed and Files.deleteIfExists executed.
-
-counters are to null set; secure physical data destruction is not guaranteed.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 54. Program Termination
-
-
-| **Subject** **Defines the prompt when openr session and the terminal cleanup path.** |
-| --- |
-## Normative Requirements
-Defines the prompt when openr session and the terminal cleanup path. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-without open session is directly cleaned up.
-
-when openr session decides save prompt between retained and deletion.
-
-TrayIcon is removes, writer closed and JFrame freelygegeben.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 55. Configuration File
-
-
-| **Subject** **Specifies screen-recorder.properties and their two key.** |
-| --- |
-## Normative Requirements
-Specifies screen-recorder.properties and their two key. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-screenshot.targetDirectory stores the target path.
-
-recording.projectName stores the normalized project name.
-
-Missing values lead to recordings or recording.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 56. Project Name and File Safety
-
-
-| **Subject** **Defines the normalization the project part in the file name.** |
-| --- |
-## Normative Requirements
-Defines the normalization the project part in the file name. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-control characters and \/:*?"<>| are by underscore replaced.
-
-whitespace is to underscore; follow are collapsed.
-
-leading and trailing periods, leading and trailing underscores and leading and trailing spaces are removes; empty yields recording.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 57. Storage and Filename
-
-
-| **Subject** **Defines daily folder and timestamped file name.** |
-| --- |
-## Normative Requirements
-Defines daily folder and timestamped file name. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-daily folder equals LocalDate.toString.
-
-Filename: Projekt_yyyy-MM-dd_HH-mm-ss-SSS.screenactivity.
-
-time for directory and name is local system time; container timestamps are UTC milliseconds.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 58. Recording List
-
-
-| **Subject** **Specifies recursive seek, sorting and actions.** |
-| --- |
-## Normative Requirements
-Specifies recursive seek, sorting and actions. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Files.walk finds regular files with extension.screenactivity without regard the case.
-
-sorting is performed descending after last change.
-
-each row provides Play and Delete as well as a size display.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 59. Application Icon icon.ico
-
-
-| **Subject** **Defines provenance, selection, use and fallback behavior the Application Icons.** |
-| --- |
-## Normative Requirements
-Defines provenance, selection, use and fallback behavior the Application Icons. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-MSRec seeks to icon.ico in the current working directory.
-
-the ICO-Parser selects the entry with the largestn image area and passes its data an ImageIO.
-
-The image is used as the window and tray icon; if it is absent or fails to load, an internally drawn fallback icon remains in use.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 60. ICO Read Logic
-
-
-| **Subject** **Documents the implemented Little-Endian-evaluation the ICO-directory.** |
-| --- |
-## Normative Requirements
-Documents the implemented Little-Endian-evaluation the ICO-directory. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Header must reserved=0 and type=1 contain.
-
-widthn- or heightnbyte 0 means 256.
-
-Offset and length are validated; the largest valid entry is read.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 61. System-Tray Functionality
-
-
-| **Subject** **Specifies Start/Pause/Resume, Cancel, Save, Show window and Exit.** |
-| --- |
-## Normative Requirements
-Specifies Start/Pause/Resume, Cancel, Save, Show window and Exit. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-labels and enabled states follow the recorder state.
-
-Duplicate control paths from window and Tray call same methods to.
-
-Tray is only configured, if SystemTray supports is.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 62. Player Opening and Indexing Phase
-
-
-| **Subject** **Defines Opening, index building and error handling before the display.** |
-| --- |
-## Normative Requirements
-Defines Opening, index building and error handling before the display. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-MSRecPlayer.open creates ScreenActivityReader and calls buildIndex to.
-
-when indexing error is the reader closed and the IOException propagated.
-
-Only after successful index building is PlaybackWindow creates.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 63. Player Version Compatibility
-
-
-| **Subject** **Specifies the accepted Container-versions.** |
-| --- |
-## Normative Requirements
-Specifies the accepted Container-versions. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-versions 1, 2, 5, 6, 7 and 8 are allowed.
-
-Legacy-versions use dataStartPosition 32.
-
-Version 8 determines dataStartPosition after Branding and time zone.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 64. Player Indexing Algorithm
-
-
-| **Subject** **Defines the sequential Erfassung logical timestamps.** |
-| --- |
-## Normative Requirements
-Defines the sequential Erfassung logical timestamps. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Normale frame units create a frameTimes-entry.
-
-Type 7 can multiple logische entries create.
-
-frameCount is daher number logical Wiedergabeschritte, not zwingend number physicalr frame envelopes.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 65. Repeat Time Reconstruction
-
-
-| **Subject** **Specifies the time sequence historischer Type-7-units.** |
-| --- |
-## Normative Requirements
-Specifies the time sequence historischer Type-7-units. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-step size is max(1, round(1000/capturesPerSecond)).
-
-without previous Frame is backward readable by the unit timestamp gerechnet.
-
-with previous Frame starts the sequence a step later; values are to the unit timestamp clamped.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 66. Decoder State
-
-
-| **Subject** **Defines pixel matrix, legacy region states, hierarchisches Dictionary and Repeat-counters.** |
-| --- |
-## Normative Requirements
-Defines pixel matrix, legacy region states, hierarchisches Dictionary and Repeat-counters. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-all state-dependent structures are when Reset cleared.
-
-the file pointer returns to dataStartPosition back.
-
-decodedFrame is to -1 set.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 67. Forward Decoding
-
-
-| **Subject** **Defines readFrame as sequential decoding until zum target.** |
-| --- |
-## Normative Requirements
-Defines readFrame as sequential decoding until zum target. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-is the target after decodedFrame, are intermediate states completely processed.
-
-The result is copied into a new BufferedImage of type TYPE_INT_RGB.
-
-the internallye pixel state remains for the next forward step preserved.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 68. Backward Seek
-
-
-| **Subject** **Defines Reset and againe decoding as correct Seek-Weg.** |
-| --- |
-## Normative Requirements
-Defines Reset and againe decoding as correct Seek-Weg. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-target less or equal to decodedFrame triggers resetDecoder from.
-
-A direct seek in Type-6-data would be because of implicit Dictionary not reliable.
-
-correctness is against maximum seek speed prioritized.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 69. Compatibility Type 1
-
-
-| **Subject** **Specifies complete keyframes.** |
-| --- |
-## Normative Requirements
-Specifies complete keyframes. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Payload starts with int32 pixel count.
-
-the count MUST width times height match.
-
-RGB triplets for all pixels follow in linear order.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 70. Compatibility Type 2
-
-
-| **Subject** **Specifies run-based deltas.** |
-| --- |
-## Normative Requirements
-Specifies run-based deltas. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Payload starts with int32 runCount.
-
-each Run contains int32 start, int32 length and length RGB-triplets.
-
-Start and length must within the pixel matrix are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 71. Compatibility Type 3
-
-
-| **Subject** **Specifies region definitions, references, and final runs.** |
-| --- |
-## Normative Requirements
-Specifies region definitions, references, and final runs. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-block grid uses 256-pixels-base blocks.
-
-Definitions speichern block index, stateId, dimensions, pixel count and RGB.
-
-references address previously stored states over block index and stateId.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 72. Compatibility Type 7
-
-
-| **Subject** **Specifies repetition of the current pixel state.** |
-| --- |
-## Normative Requirements
-Specifies repetition of the current pixel state. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Payload contains int32 repeat count n.
-
-n MUST at least 1 its.
-
-the current writer creates Type 7 not; reader and Extractor support it for older files.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 73. Player Window and Always-on-Top Behavior
-
-
-| **Subject** **Defines title, size, position and foreground behavior.** |
-| --- |
-## Normative Requirements
-Defines title, size, position and foreground behavior. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-title contains file name and rights notice.
-
-window size is to 95 percent the screen clamped.
-
-setAlwaysOnTop(true) keeps the Player over the recorder window.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 74. Player: Play, Pause, and Restart
-
-
-| **Subject** **Specifies the basic playback sequence.** |
-| --- |
-## Normative Requirements
-Specifies the basic playback sequence. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Play starts only when existing Frames and not already laufender playback.
-
-Pause terminates the scheduler, removes notifications and sets the label back.
-
-Restart seeks to Frame 0.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 75. Player: Single-Step Navigation
-
-
-| **Subject** **Defines previous and next logical step.** |
-| --- |
-## Normative Requirements
-Defines previous and next logical step. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-single step pauses first.
-
-target is to the valid region clamped.
-
-Dekodierung is performed over same Seek-Pfad wie the Timeline.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 76. Player: Timeline
-
-
-| **Subject** **Specifies JSlider mapping and triggering.** |
-| --- |
-## Normative Requirements
-Specifies JSlider mapping and triggering. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-region is 0 until frameCount-1, clamped to Integer.MAX_VALUE.
-
-Seeking is triggered only after the user is no longer actively adjusting the slider.
-
-Internal updates are with internallyalTimeline against feedback protected.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 77. Player: Seek Concurrency
-
-
-| **Subject** **Defines Single-thread-Executor, seekBusy and UI-lock.** |
-| --- |
-## Normative Requirements
-Defines Single-thread-Executor, seekBusy and UI-lock. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-seek operations block not the Swing-EDT.
-
-during the seek are relevant controls disabled.
-
-after successful display is a previously laufende playback again scheduled.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 78. Playback Mode Action Mode
-
-
-| **Subject** **Defines action-oriented instead of time-accurate display.** |
-| --- |
-## Normative Requirements
-Defines action-oriented instead of time-accurate display. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-base duration je state is max(minimum, round(1000/speed)).
-
-Long real gaps are not completely waited out.
-
-Optional notification makes the skipped time visible and chapterMillis extends the following state once.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 79. Playback Mode Emulate Original Speed
-
-
-| **Subject** **Defines delay from real Gap and speed factor.** |
-| --- |
-## Normative Requirements
-Defines delay from real Gap and speed factor. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Delay is max(minimum, round(gap/speed)).
-
-gap notifications the Action-mode are not displayed.
-
-minimum frame display time can a exactly proportional speed-up limit.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 80. Speed Control
-
-
-| **Subject** **Specifies 0.25x, 0.5x, 1x, 2x, 4x and 8x.** |
-| --- |
-## Normative Requirements
-Specifies 0.25x, 0.5x, 1x, 2x, 4x and 8x. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-speedBox returns the numeric factor.
-
-when conflict with minimum is je after change minimum time or speed adjusted.
-
-Effective displays min(requested, reference/minimum).
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 81. Minimum Display Time
-
-
-| **Subject** **Defines minMillis with Default 1000 ms, Minimum 50 ms and Maximum 60000 ms.** |
-| --- |
-## Normative Requirements
-Defines minMillis with Default 1000 ms, Minimum 50 ms and Maximum 60000 ms. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-It clamped the shortest planned state duration.
-
-It supports readability when high speeds.
-
-It can dazu lead, that the effective factor below the selected factor is.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 82. Time-Gap Notification
-
-
-| **Subject** **Defines threshold, text and display duration in the Action-mode.** |
-| --- |
-## Normative Requirements
-Defines threshold, text and display duration in the Action-mode. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-default threshold is 2.0 seconds.
-
-text reads HH:MM:SS without relevant screen changes skipped.
-
-default notification duration is 1000 ms; when 0 is no notification shown.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 83. Chapter Extension
-
-
-| **Subject** **Defines chapterMillis as one-time extension after a Gap-notification.** |
-| --- |
-## Normative Requirements
-Defines chapterMillis as one-time extension after a Gap-notification. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-The default is 1000 ms.
-
-chapterBoost is after use reset.
-
-the function gives the first state of a new visible work section additional reading time.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 84. Time and Action Indicators
-
-
-| **Subject** **Specifies Action N/total, elapsed/total and previous Gap.** |
-| --- |
-## Normative Requirements
-Specifies Action N/total, elapsed/total and previous Gap. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Action counts from 1 for the visible state.
-
-time format is HH:MM:SS.
-
-Prev. gap appears from the second state.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 85. Branding and UTC Overlay
-
-
-| **Subject** **Defines the not destructive player display bottom right.** |
-| --- |
-## Normative Requirements
-Defines the not destructive player display bottom right. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Overlay consists from semi-transparent black background and light text.
-
-There displays Branding and frame time in the Format yyyy-MM-dd HH:mm:ss.SSS UTC+00:00.
-
-Overlay is during Paint creates and modifies the decodierte BufferedImage not.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 86. Automatic Fit
-
-
-| **Subject** **Specifies fitting an the Viewport without upscaling over 100 percent.** |
-| --- |
-## Normative Requirements
-Specifies fitting an the Viewport without upscaling over 100 percent. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Fit is Minimum from widthn- and heightnquotient.
-
-lower limit the control is 5 percent.
-
-after window resize is the calculation per 120-ms-Swing-Timer delayed.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 87. Zoom Control
-
-
-| **Subject** **Defines editable percentwerte, limitations and mouse-wheel factor.** |
-| --- |
-## Normative Requirements
-Defines editable percentwerte, limitations and mouse-wheel factor. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-presets range of 25 until 200 percent; freelye input is possible.
-
-control clamped to 5 until 1600 percent, ImagePanel internally to at least 10 percent.
-
-mouse-wheel factor is 1.12 to the power of negative precise wheel movement.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 88. Anchor-Based Zoom
-
-
-| **Subject** **Specifies preservation the image points below the mouse pointer.** |
-| --- |
-## Normative Requirements
-Specifies preservation the image points below the mouse pointer. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-before scaling is the anchor position in image coordinates converted.
-
-after Revalidate is the ViewPosition so set, that same image point as closely as possible am same location remains.
-
-target position is to the valid scroll range clamped.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 89. Pan
-
-
-| **Subject** **Defines Panning with left mouse button when oversized image.** |
-| --- |
-## Normative Requirements
-Defines Panning with left mouse button when oversized image. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Pan is only possible, if preferred image size the Viewport in at least a axis exceeds.
-
-initial mouse- and initial viewport position are stored.
-
-during Pan is MOVE_CURSOR uses; position remains within the image boundaries.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 90. Rendering Quality
-
-
-| **Subject** **Defines pixel-accurate 100-percent-display and quality interpolation otherwise.** |
-| --- |
-## Normative Requirements
-Defines pixel-accurate 100-percent-display and quality interpolation otherwise. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-when Zoom 1.0 is drawImage without Resampling uses.
-
-Other zoom levels use bicubic Interpolation and VALUE_RENDER_QUALITY.
-
-so that remains text when 100 percent exactly, during scaling readable smoothed are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 91. CenteredViewportLayout
-
-
-| **Subject** **Specifies centering less images and scrollability large images.** |
-| --- |
-## Normative Requirements
-Specifies centering less images and scrollability large images. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-view size is at least the viewport size.
-
-ImagePanel calculates drawX and drawY for centering.
-
-For large images, the view position is clamped to the permitted limits.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 92. Corrupted Files and Early Terminations
-
-
-| **Subject** **Summarizes mandatory structural validations together.** |
-| --- |
-## Normative Requirements
-Summarizes mandatory structural validations together. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Invalid Magic, Version, Marker, types, dimensions, Runs, Dictionary-IDs or Inflate-lengths lead to IOException.
-
-the Player pauses and displays ScreenActivity playback error.
-
-the Implementation attempts no silent repair or heuristic continuation.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 93. Extractor
-
-
-| **Subject** **Specifies the command-line tool for PNG output.** |
-| --- |
-## Normative Requirements
-Specifies the command-line tool for PNG output. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Invocation expects input file and output directory.
-
-file name follow frame_%012d.png.
-
-the current Extractor accepts 1, 2, 5, 6 and 7, but not Version 8 with extended Header.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 94. Privacy and Access Protection
-
-
-| **Subject** **Documents limitations the Formats in the handling with sensitive image content.** |
-| --- |
-## Normative Requirements
-Documents limitations the Formats in the handling with sensitive image content. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-ScreenActivity performs no automatic redaction or content classification before.
-
-compression is no encryption.
-
-Protection must over capture selection, Filesystem and if applicable encrypted storage medium be provided.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 95. Integrity and Evidentiary Value
-
-
-| **Subject** **Distinguishes structural validations of cryptographic integrity from.** |
-| --- |
-## Normative Requirements
-Distinguishes structural validations of cryptographic integrity from. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Magic, Marker and lengths detect various corruption.
-
-There exist no hash chain, signature or authenticity guarantee.
-
-The file is a technical work log, not a tamper-evident evidence container.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 96. Recorder Performance Profile
-
-
-| **Subject** **Describes dominant costs and limitations.** |
-| --- |
-## Normative Requirements
-Describes dominant costs and limitations. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Each sample captures the entire virtual image area and creates an int array.
-
-pixel comparison is linear in the image area.
-
-Large, frequently changing video content are less suitable as predominantly static development interfaces.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 97. Player Performance Profile
-
-
-| **Subject** **Describes indexing, forward playback and backward seeks.** |
-| --- |
-## Normative Requirements
-Describes indexing, forward playback and backward seeks. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-On the Opening is the entire frame structure read.
-
-Forward playback uses continuous Decoder State.
-
-backward seeks bauen state and Dictionary from start of the file again to.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 98. Writer Conformance
-
-
-| **Subject** **Defines minimum requirements an a compatible Version-8-generation.** |
-| --- |
-## Normative Requirements
-Defines minimum requirements an a compatible Version-8-generation. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Header and frame envelopes must exactly in specified order written are.
-
-Type-6-tree, learning rule, IDs and Deflate-Payload must the contract match.
-
-timestamp and image dimensions must consistent and decodable its.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 99. Reader Conformance
-
-
-| **Subject** **Defines minimum requirements an a compatible decoding.** |
-| --- |
-## Normative Requirements
-Defines minimum requirements an a compatible decoding. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-reader must Header, lengths and structure validate.
-
-Type-6-Dictionary must deterministically mirrored are.
-
-unknown versions or types may not as known structures misinterpreted are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 100. Round-Trip Acceptance
-
-
-| **Subject** **Defines pixel-accurate Validation the current write- and read path.** |
-| --- |
-## Normative Requirements
-Defines pixel-accurate Validation the current write- and read path. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Synthetic states are written and again decoded.
-
-all RGB-values must position-identical its.
-
-additionally are timestamp, Branding, data start and frame count to validate.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 101. Filter Acceptance
-
-
-| **Subject** **Defines deterministic validations for Relevance and stability.** |
-| --- |
-## Normative Requirements
-Defines deterministic validations for Relevance and stability. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-change below effective threshold creates no Frame.
-
-Unstable candidate sets its waiting period back.
-
-A 500 ms stabiler candidate is with original capture time stored.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 102. Player Acceptance
-
-
-| **Subject** **Defines validations the user functions and timing models.** |
-| --- |
-## Normative Requirements
-Defines validations the user functions and timing models. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-forward playback, Backward Seek, Slider, single step and Restart must same target state provide.
-
-Action- and Originalmodus must different Delay-Semantik display.
-
-Zoom, Anchor-Based Zoom, Pan, centering, Branding and UTC-display are separately to validate.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 103. Version Maintenance
-
-
-| **Subject** **Defines rules for futuree changes the bytestromvertrags.** |
-| --- |
-## Normative Requirements
-Defines rules for futuree changes the bytestromvertrags. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-changes an Header, frame envelope, tree operations or learning rule require a new format version.
-
-Neue optional sections must unambiguously recognizable and length-bounded its.
-
-Existing versions may not retroactively semantically redefined are.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 104. Future Compatibility Non-Goals
-
-
-| **Subject** **Prevents implicit extensions without explicit contract.** |
-| --- |
-## Normative Requirements
-Prevents implicit extensions without explicit contract. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-Audio, encryption, signature or end index may not invisibly in Version 8 inserted are.
-
-A reader should actually implemented versions explicitly list.
-
-Neue Profile must their impact to Seek, Dictionary and losslessness document.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# 105. Final Overall Requirements
-
-
-| **Subject** **Summarizes the binding overall baseline this specification together.** |
-| --- |
-## Normative Requirements
-Summarizes the binding overall baseline this specification together. The following statements are normative for the documented implementation baseline wherever they describe an actually written or read field, an algorithm, a state transition, or a visible user function. Explanatory statements of purpose do not modify the byte-level contract.
-
-ScreenActivity Version 8 is a lossless, compressed state container for relevant screen actions.
-
-MSRec controls local recording, stability filter, session, Storage, list, Tray and icon.ico.
-
-MSRecPlayer provides compatible decoding, Index, Action- and Originalmodus, gap notifications, navigation, Zoom, Pan, Branding and UTC.
-## Implementation Reference
-The reference implementation implements this clause in the MSRec, ScreenActivityWriter, MSRecPlayer, ScreenActivityReader, ImagePanel, or MSRecExtractor classes. An independent compatible reader or writer may use a different internal design, but MUST preserve the same observable values, ordering, state transitions, and error boundaries wherever this clause affects the file-format contract.
-## Interoperability Implications
-A deviation is format-relevant if it produces a different byte sequence, spatial reconstruction, dictionary-ID sequence, or logical time index. Pure presentation and user-interface variations are permitted provided they do not alter the decoded RGB image, stored timing information, or defined navigation behavior.
-## Verification Guidance
-Positive test: A valid state or valid file is processed without information loss.
-
-Boundary test: Minimum, maximum, and transition values are handled deterministically.
-
-Negative test: Invalid markers, dimensions, IDs, lengths, or states produce an explicit error rather than silent misinterpretation.
-
-# Appendix A. Compact Binary Grammar
-the following notation is a compact formal summary. all mehrbyteigen integers and float64-values are Big Endian. UTF denotes Java DataOutput Modified UTF-8 with uint16-byte count.
-
-`ScreenActivity8 = MAGIC:int32, VERSION:int32, WIDTH:int32, HEIGHT:int32, FPS:float64, START:int64, BRANDING:UTF, TIMEZONE:UTF, FRAME*`
-
-`FRAME = FRAME_MAGIC:int32, INDEX:int64, TIMESTAMP:int64, TYPE:uint8, RAW_LENGTH:int32, COMPRESSED_LENGTH:int32, PAYLOAD:octet[COMPRESSED_LENGTH]`
-
-`PAYLOAD = zlib-deflate(RAW_PAYLOAD), where len(RAW_PAYLOAD) = RAW_LENGTH`
-
-`TYPE6 = NODE(width=WIDTH, height=HEIGHT)`
-
-`NODE(w,h) = REFERENCE | SPLIT(children TL,TR,BL,BR) | RAW(w,h)`
-
-`REFERENCE = 0x01, DICTIONARY_ID:int32`
-
-`SPLIT = 0x02, NODE(w1,h1), NODE(w2,h1), NODE(w1,h2), NODE(w2,h2)`
-
-`RAW = 0x03, WIDTH:uint16, HEIGHT:uint16, RGB:octet[3*WIDTH*HEIGHT]`
-
-# Appendix B. Field Register
-
-
-| **Level** | **Field** | **Type** | **Meaning** | **Validation** |
-| --- | --- | --- | --- | --- |
-| File | MAGIC | int32 | ScreenActivity identifier | 0x53435241 |
-| File | VERSION | int32 | format version | 8 for the writer |
-| File | WIDTH/HEIGHT | int32 | image matrix | multiplyExact |
-| File | FPS | float64 | sampling rate | greater than 0 in the recorder |
-| File | START | int64 | UTC milliseconds | Time Base |
-| File | BRANDING | UTF | provenance | readUTF |
-| File | TIMEZONE | UTF | UTC+00:00 | readUTF |
-| Frame | FRAME_MAGIC | int32 | Frame marker | 0x4652414D |
-| Frame | INDEX | int64 | physical index | writer starting at 0 |
-| Frame | TIMESTAMP | int64 | UTC milliseconds | index time |
-| Frame | TYPE | uint8 | payload type | known type |
-| Frame | RAW_LENGTH | int32 | uncompressed length | exact match |
-| Frame | COMPRESSED_LENGTH | int32 | on-disk length | non-negative |
-| Typee 6 | OP | uint8 | node type | 1, 2, or 3 |
-# Appendix C. Conformance Checklist
-☐ Magic, Version and byte order correct
-
-☐ Version-8-UTF-fields completely read
-
-☐ dataStartPosition dynamically determines
-
-☐ Frame-Marker and lengths validated
-
-☐ Inflate-length exactly validated
-
-☐ Type-6-child order TL, TR, BL, BR
-
-☐ RAW-dimensions against expected region validated
-
-☐ Dictionary-learning rule identical
-
-☐ Dictionary-ID-order deterministically
-
-☐ RGB pixel-identical
-
-☐ Zeitindex including Repeat correct
-
-☐ backward seeks sets Decoder completely back
-
-☐ Action- and Originalmodus separately
-
-☐ Zoom 100 percent without Resampling
-
-☐ icon.ico with fallback documents
-
-☐ Extractor-limit Version 8 clearly identified
 
 
 
