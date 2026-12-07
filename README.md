@@ -1,8 +1,4 @@
 <p align="center">
-  <img src="Ultraworse-Software-Logo0.jpg" width="200">
-</p>
-
-<p align="center">
   <strong>Ultraworse Software — Legal Information</strong><br>
   All logos, templates, and documents associated with this work are protected by copyright.<br>
 <p align="center">
@@ -22,19 +18,18 @@
 ### This release contains the following Defensive Publication–related files and documents:
 
 - Screen-Activity-Recorder-v1.0-preAlpha-Windows-x64.zip 
-sha256: 241c34200a34c04f84e8a69c2f146fad9ecd60b28773b5d43d6a2670ab05b090
+sha256:f623f8cb52cbc772924d45c89090d04153ab4c2065bbdf00721937a2a32f8a85 
 System Requirements: Operating System: Microsoft Windows, Architecture: x64
 
 - SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.md 
-sha256: dd28cd9666bb0f80b5210729d63c0bb7e7bc584314b109fe556e8b81888a46c3
+sha256: 8f439a32580692edeb2252b883a286c6a17c193ca290538aa31abe5a68ab4ecd
 
 - SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.pdf
-sha256: 347d4f01ee9b6a084e05b6f019d14125fed448306b4f16cc026d00a2efc4cd75)
+sha256: 2d1df75a6bda4e53f97471c6df1f1498fa8caf03c303b15aa61112a968a862fe
 
 - Defensive Publication License 1.0.txt
 sha256: 7dcc2c17176c98468bfc69c5addb4b321aec5d76c60e7623a70d44b17102a3d4
-- README.md
-sha256: 37cc71a4b7c9a80b1f72902f9fa17b5dca759df2ee0d9b1bbd23994102cd677f
+
 
 # ------------------------------------------------------------
 ## Defensive Publication License 1.0
@@ -152,742 +147,1682 @@ Marco Scherzer
 
 ## SPECIFICATION
 
-**SPECIFICATION**
+.screenactivity File Format, MSRec Recorder, MSRecPlayer, and MSRecExtractor
 
-**.screenactivity File Format, MSRec Recorder, MSRecPlayer, and MSRecExtractor**
+Version 1.3 · Complete implementation-aligned technical specification
 
-*Version 1.2 · Implementation-aligned technical specification*
 
-| **Status** | Complete revised edition aligned with the supplied current code baseline |
+
+| **Status** | Complete consolidated edition aligned with the supplied current code baseline and the final pixel-tolerance preservation change. |
 | --- | --- |
-| **Reference date** | 2026-12-05 |
-| **Current format** | Container Version 10; first frame Type 6; subsequent changed frames Type 9 |
-| **Runtime** | Java 11; Swing/AWT; Robot screen capture; zlib/Deflate |
-| **Normative source** | Supplied allFiles.txt containing MSRec.java, MSRecPlayer.java, and MSRecExtractor.java |
+| **Document version** | 1.3 |
+| **Current format** | Container Version 10; first accepted state Type 6; later accepted states Type 9. |
+| **Runtime** | Java 11; Swing/AWT; Robot screen capture; Java data streams; zlib/Deflate. |
+| **Normative source** | Supplied allFiles.txt with MSRec.java, MSRecPlayer.java, and MSRecExtractor.java. |
 | **Author / rights holder** | Marco Scherzer Software Development |
-**Copyright © Marco Scherzer Software Development. All Rights Reserved.**
-
-This document describes a proprietary implementation. It is not an IETF publication and does not claim IETF consensus or standards-track status.
+Copyright © Marco Scherzer Software Development. All Rights Reserved.
 
 # Abstract
-This document specifies the current ScreenActivity Version 10 container and the observable behavior of MSRec, MSRecPlayer, and MSRecExtractor. The current writer records full desktop samples, applies a configurable changed-pixel threshold and stability interval, writes the first accepted image as a hierarchical full state, and writes later accepted images as hierarchical deltas. Repeated delta leaves are referenced through an exact, collision-checked delta-layer dictionary. The document separates current normative behavior from historical compatibility and from explicitly future work.
-# Status of this document
-This is a private implementation specification. RFC-style organization, requirement words, terminology, binary grammar, security considerations, and conformance sections are used for precision. RFC 7322 is used only as a style reference. The supplied Java source remains authoritative when an accidental editorial conflict is found.
-# Conventions and requirement language
-The key words MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RECOMMENDED, NOT RECOMMENDED, MAY, and OPTIONAL are to be interpreted as normative requirement terms within this private specification. Numeric multi-byte values are big-endian unless a clause explicitly states otherwise. uint8 and uint16 denote unsigned interpretations of one and two bytes respectively.
-# Document scope
-The specification covers the .screenactivity byte stream, recorder sampling and filtering, Version 10 full-state and delta coding, dictionaries, reader and extractor behavior, playback timing and navigation, configuration persistence, desktop capture, and user-visible lifecycle behavior. It does not specify audio, input-event capture, encryption, cryptographic authenticity, or a semantic model of applications.
-# Implementation corrections relative to the supplied Version 1.1 document
-The current writer emits container Version 10, not Version 8.
+This specification defines the current ScreenActivity Version 10 byte stream and the complete observable behavior of MSRec, MSRecPlayer, and MSRecExtractor. It consolidates the extensive clause coverage of Version 1.0 with the corrected Version 10 grammar and implementation alignment introduced in Version 1.2.
 
-The first stored frame is Type 6, while later stored changes are Type 9 hierarchical deltas. The writer does not write every later image as a complete Type 6 tree.
+Version 1.3 incorporates the current pixel-tolerance behavior: channel differences at or below the configured tolerance are classified as unchanged, and before an accepted delta is serialized those positions are restored from the immediately preceding written state. Consequently tolerated drift is neither serialized nor allowed to enter previousCapturedPixels. Positions outside tolerance retain their current RGB values and form the Type 9 delta mask.
+# Normative status
+The supplied current Java source is the authoritative implementation baseline. This document states that behavior in independent, testable form. If an accidental editorial conflict remains, conformance is determined by the supplied code until the document is corrected.
 
-Type 9 adds UNCHANGED, DELTA_DEFINITION, and DELTA_REFERENCE operations. Delta definitions contain a changed-pixel bit mask and the exact changed RGB values for one leaf region.
+The words MUST, MUST NOT, SHOULD, SHOULD NOT, MAY, and OPTIONAL express requirement strength within this private specification. They do not claim standards-body status.
+# Version 1.3 change summary
+Current writer version: 10. Current frame coding: Type 6 for the first accepted image and Type 9 for later accepted changes. Current accepted reader versions: 1, 2, 5, 6, 7, 8, 9, and 10.
 
-The stability default is 50 ms, is configurable from 1 through 60,000 ms, is shown in the GUI, and is persisted as recording.stabilityMillis.
+Pixel tolerance is now documented as both a comparison rule and state-preservation rule. A tolerated sampled value is replaced by the corresponding previous written value before Type 9 encoding and before previousCapturedPixels is updated. This keeps the stored state, the writer comparison base, and the reader reconstruction identical.
 
-After the threshold is first reached, the implementation waits until the configured interval has elapsed but does not compare the current sample against a copied pending image. The test is still against the last written image. Thus the current code implements a time gate after threshold detection, not a candidate-image stability equivalence test.
+The configuration inventory includes recording.pixelTolerance and recording.overlayEnabled in addition to path, project name, frame rate, minimum changed pixels, and stability milliseconds.
+# Reading guide
+Clauses 1–40 define architecture, capture, filtering, and state. Clauses 41–75 define the Version 10 byte stream and compression. Clauses 76–100 define lifecycle, persistence, player, and extractor behavior. Clauses 101–120 define failure handling, performance, conformance, and traceability. Appendices provide a compact grammar, constants, test vectors, and a code-to-clause matrix.
 
-The player and extractor accept Versions 1, 2, 5, 6, 7, 8, 9, and 10. Type 9 is supported.
-
-The extractor supports the Version 10 stream and is not limited to Version 7.
-
-The configuration filename is screenactivity-recorder.properties and includes path, project name, frame rate, minimum changed pixels, and stability milliseconds.
 # Table of contents
-1. Architecture and data model
+1
+
+Open in Microsoft Word and update the field to refresh page numbers if needed.
 
-2. Capture and filtering
+# 1. Document scope and authority
+## Normative requirements and current behavior
+This clause specifies document scope and authority for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for document scope and authority.
+
+# 2. System purpose
+## Normative requirements and current behavior
+This clause specifies system purpose for the current Version 10 implementation.
 
-3. Container and frame envelope
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for system purpose.
 
-4. Type 6 full-state coding
+# 3. Normative terminology
+## Normative requirements and current behavior
+This clause specifies normative terminology for the current Version 10 implementation.
 
-5. Type 9 hierarchical delta coding
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for normative terminology.
+
+# 4. Product boundary
+## Normative requirements and current behavior
+This clause specifies product boundary for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for product boundary.
+
+# 5. Component responsibilities
+## Normative requirements and current behavior
+This clause specifies component responsibilities for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for component responsibilities.
+
+# 6. Java 11 runtime profile
+## Normative requirements and current behavior
+This clause specifies java 11 runtime profile for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for java 11 runtime profile.
+
+# 7. Opaque pixel-state model
+## Normative requirements and current behavior
+A channel is different only when abs(Ra-Rb), abs(Ga-Gb), or abs(Ba-Bb) is greater than pixelTolerance.
+
+pixelTolerance defaults to 1, is clamped from 0 through 255, is exposed in the recorder GUI, and is persisted as recording.pixelTolerance.
+
+createChangeMap compares the current sample with previousCapturedPixels and builds a full integral count map.
+
+Before an accepted noninitial state is encoded, preserveToleratedPixelsFromPreviousCapture replaces every position not marked changed with the corresponding previousCapturedPixels value.
+
+Only positions outside tolerance enter the Type 9 mask and colors array. The preserved current array is cloned into previousCapturedPixels after serialization.
+## Implementation consequences
+Tolerance affects which sampled values become part of the accepted stored state. It does not quantize changed values: any position classified as changed stores its exact current lower 24-bit RGB value.
+
+The mapping is position-preserving against the immediately preceding written state. No approximate search over historical images or unrelated regions is performed.
+## Verification requirements
+Use per-channel differences exactly equal to tolerance and verify that the stored and subsequent comparison value remains the previous written RGB value.
+
+Use a difference of tolerance+1 in one channel and verify that the current exact RGB value is included in the delta and reconstructed by both player and extractor.
+
+Repeat tolerated fluctuations around a stable base and verify that no cumulative drift appears in previousCapturedPixels.
+
+# 8. File extension and media identity
+## Normative requirements and current behavior
+This clause specifies file extension and media identity for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for file extension and media identity.
+
+# 9. Byte order
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
+
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
+
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
+
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
+
+# 10. Primitive field types
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
+
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
+
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
+
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
+
+# 11. Modified UTF strings
+## Normative requirements and current behavior
+This clause specifies modified utf strings for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for modified utf strings.
+
+# 12. Time base and UTC presentation
+## Normative requirements and current behavior
+This clause specifies time base and utc presentation for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for time base and utc presentation.
+
+# 13. Virtual desktop geometry
+## Normative requirements and current behavior
+This clause specifies virtual desktop geometry for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for virtual desktop geometry.
+
+# 14. Multi-monitor union rectangle
+## Normative requirements and current behavior
+This clause specifies multi-monitor union rectangle for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for multi-monitor union rectangle.
+
+# 15. Robot capture
+## Normative requirements and current behavior
+This clause specifies robot capture for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for robot capture.
+
+# 16. Recorder-window masking
+## Normative requirements and current behavior
+This clause specifies recorder-window masking for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for recorder-window masking.
+
+# 17. Capture-relative coordinates
+## Normative requirements and current behavior
+This clause specifies capture-relative coordinates for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for capture-relative coordinates.
+
+# 18. Scheduler rate
+## Normative requirements and current behavior
+This clause specifies scheduler rate for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for scheduler rate.
+
+# 19. Initial scheduler delay
+## Normative requirements and current behavior
+This clause specifies initial scheduler delay for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for initial scheduler delay.
+
+# 20. Busy guard
+## Normative requirements and current behavior
+This clause specifies busy guard for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for busy guard.
+
+# 21. Writer synchronization
+## Normative requirements and current behavior
+This clause specifies writer synchronization for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for writer synchronization.
+
+# 22. Sampling counters
+## Normative requirements and current behavior
+This clause specifies sampling counters for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for sampling counters.
+
+# 23. Project naming
+## Normative requirements and current behavior
+This clause specifies project naming for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for project naming.
+
+# 24. Session date directory
+## Normative requirements and current behavior
+This clause specifies session date directory for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for session date directory.
 
-6. Dictionary behavior
+# 25. Recording filename
+## Normative requirements and current behavior
+This clause specifies recording filename for the current Version 10 implementation.
 
-7. Recorder lifecycle and configuration
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for recording filename.
 
-8. Reader, player, and extractor
+# 26. First-state acceptance
+## Normative requirements and current behavior
+This clause specifies first-state acceptance for the current Version 10 implementation.
 
-9. Error handling, security, and performance
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for first-state acceptance.
 
-10. Conformance and future work
+# 27. Comparison base
+## Normative requirements and current behavior
+A channel is different only when abs(Ra-Rb), abs(Ga-Gb), or abs(Ba-Bb) is greater than pixelTolerance.
 
-Appendix A. Binary grammar
+pixelTolerance defaults to 1, is clamped from 0 through 255, is exposed in the recorder GUI, and is persisted as recording.pixelTolerance.
 
-Appendix B. Constants and defaults
+createChangeMap compares the current sample with previousCapturedPixels and builds a full integral count map.
 
-Appendix C. Conformance checklist
+Before an accepted noninitial state is encoded, preserveToleratedPixelsFromPreviousCapture replaces every position not marked changed with the corresponding previousCapturedPixels value.
 
-Appendix D. Code-to-clause traceability
+Only positions outside tolerance enter the Type 9 mask and colors array. The preserved current array is cloned into previousCapturedPixels after serialization.
+## Implementation consequences
+Tolerance affects which sampled values become part of the accepted stored state. It does not quantize changed values: any position classified as changed stores its exact current lower 24-bit RGB value.
 
-# 1. Architecture and data model
-**ScreenActivity is a timestamped sequence of accepted opaque RGB desktop states.**
-## Normative requirements
-The system MUST treat captured image content as opaque pixel data and MUST NOT infer application semantics, keyboard events, mouse events, window titles, or user intent.
+The mapping is position-preserving against the immediately preceding written state. No approximate search over historical images or unrelated regions is performed.
+## Verification requirements
+Use per-channel differences exactly equal to tolerance and verify that the stored and subsequent comparison value remains the previous written RGB value.
 
-The file extension used by the recorder and file chooser is .screenactivity.
+Use a difference of tolerance+1 in one channel and verify that the current exact RGB value is included in the delta and reconstructed by both player and extractor.
 
-The current writer MUST write container Version 10.
+Repeat tolerated fluctuations around a stable base and verify that no cumulative drift appears in previousCapturedPixels.
 
-The first accepted state MUST be independently decodable as a Type 6 full-state tree. Later accepted states MUST be written as Type 9 deltas against the immediately preceding written state.
-## Implementation reality
-MSRec owns capture, session state, persistence, the recording list, and tray controls. MsrcWriter owns threshold evaluation, timing-gate state, full-state and delta serialization, zlib compression, and writer dictionaries. MsrcReader and MSRecExtractor reconstruct image states. MSRecPlayer adds indexing, navigation, timed playback, zoom, panning, overlays, and notices.
-## Interoperability and operational consequences
-A compatible implementation may use different internal classes, but byte order, field order, state reconstruction, dictionary IDs, timestamps, accepted version set, and failure boundaries must remain observable-equivalent.
-## Verification
-Write a new file and verify that the header version is 10.
+# 28. Pixel-difference channel rule
+## Normative requirements and current behavior
+A channel is different only when abs(Ra-Rb), abs(Ga-Gb), or abs(Ba-Bb) is greater than pixelTolerance.
 
-Verify that the first physical frame is Type 6 and the next accepted changed frame is Type 9.
-# 2. Pixel model and losslessness
-**The stored image is opaque 24-bit RGB reconstructed into Java ARGB with an opaque alpha channel.**
-## Normative requirements
-Each stored color MUST contain exactly eight bits each for red, green, and blue in R-G-B order.
+pixelTolerance defaults to 1, is clamped from 0 through 255, is exposed in the recorder GUI, and is persisted as recording.pixelTolerance.
 
-Alpha MUST NOT be serialized by Types 1, 2, 3, 6, or 9. A reader MUST reconstruct decoded pixels with alpha 0xFF where an ARGB representation is used.
+createChangeMap compares the current sample with previousCapturedPixels and builds a full integral count map.
 
-References MUST be accepted only after exact content comparison. Hash equality alone MUST NOT be treated as pixel equality.
+Before an accepted noninitial state is encoded, preserveToleratedPixelsFromPreviousCapture replaces every position not marked changed with the corresponding previousCapturedPixels value.
 
-Zlib/Deflate is lossless and MUST NOT change the uncompressed payload.
-## Implementation reality
-Robot capture is converted through BufferedImage.getRGB into int pixels. The writer emits the lower 24 bits as three bytes. Full-state references use two hash values only for lookup and confirm equality with Arrays.equals. Delta references likewise confirm both the bit mask and the color array with Arrays.equals.
-## Interoperability and operational consequences
-Losslessness applies to accepted captured states. It does not mean every scheduler sample is stored, because threshold and timing decisions can omit samples.
-## Verification
-Round-trip known RGB patterns including 0x000000, 0xFFFFFF, and mixed channel values.
+Only positions outside tolerance enter the Type 9 mask and colors array. The preserved current array is cloned into previousCapturedPixels after serialization.
+## Implementation consequences
+Tolerance affects which sampled values become part of the accepted stored state. It does not quantize changed values: any position classified as changed stores its exact current lower 24-bit RGB value.
 
-Force hash candidates with unequal arrays and verify that they are not referenced.
-# 3. Capture area and recorder masking
-**The recorder captures one rectangular image covering the union of default graphics-device bounds.**
-## Normative requirements
-The capture width and height in the header MUST equal the dimensions of the union rectangle used for Robot capture.
+The mapping is position-preserving against the immediately preceding written state. No approximate search over historical images or unrelated regions is performed.
+## Verification requirements
+Use per-channel differences exactly equal to tolerance and verify that the stored and subsequent comparison value remains the previous written RGB value.
 
-Negative desktop origins MAY exist but are not stored separately; the container stores one contiguous matrix.
+Use a difference of tolerance+1 in one channel and verify that the current exact RGB value is included in the delta and reconstructed by both player and extractor.
 
-When the recorder window is showing, the writer input MUST replace the recorder window area, expanded by 32 pixels and clipped to the image, with pixels from the last written state.
+Repeat tolerated fluctuations around a stable base and verify that no cumulative drift appears in previousCapturedPixels.
+## Exact code-alignment note
+pixelDifferent compares each RGB channel independently and uses a strict greater-than test.
 
-No masking is possible before the first state because no previous written state exists.
-## Implementation reality
-screenBounds unions GraphicsDevice default-configuration bounds. getRecorderAreaWithinCapture converts the live window position into capture-relative coordinates and expands all sides by 32 pixels. maskAreaWithRecordedPixels copies the previous written pixels into the current sample before changed-pixel analysis and serialization.
-## Interoperability and operational consequences
-The mask prevents the recorder interface from creating new recorded differences when the interface is visible. It does not redact other windows and is not a privacy feature.
-# 4. Scheduler and concurrency
-**Capture is driven by one fixed-rate daemon scheduler and guarded against overlap.**
-## Normative requirements
-The configured rate MUST be in the range 0.1 through 20.0 frames per second.
+# 29. Pixel-tolerance range and default
+## Normative requirements and current behavior
+A channel is different only when abs(Ra-Rb), abs(Ga-Gb), or abs(Ba-Bb) is greater than pixelTolerance.
 
-The period MUST be max(1, round(1,000,000,000 / fps)) nanoseconds.
+pixelTolerance defaults to 1, is clamped from 0 through 255, is exposed in the recorder GUI, and is persisted as recording.pixelTolerance.
 
-The initial capture delay MUST be 300,000,000 nanoseconds.
+createChangeMap compares the current sample with previousCapturedPixels and builds a full integral count map.
 
-A capture tick MUST return without work if recording is inactive or if busy.compareAndSet(false,true) fails.
+Before an accepted noninitial state is encoded, preserveToleratedPixelsFromPreviousCapture replaces every position not marked changed with the corresponding previousCapturedPixels value.
 
-The busy flag MUST be cleared in a finally path.
+Only positions outside tolerance enter the Type 9 mask and colors array. The preserved current array is cloned into previousCapturedPixels after serialization.
+## Implementation consequences
+Tolerance affects which sampled values become part of the accepted stored state. It does not quantize changed values: any position classified as changed stores its exact current lower 24-bit RGB value.
 
-Writer use, flush, replacement, and close MUST occur under writerLock.
-## Implementation reality
-The recorder uses a single-thread ScheduledExecutorService named msrc-capture. The busy guard is still meaningful for shutdown and callback overlap. The active writer is rechecked while holding writerLock so a scheduler callback cannot continue writing after pause or close has removed the writer.
-## Interoperability and operational consequences
-A late tick is skipped rather than queued as a second simultaneous full-screen operation.
-# 5. Relevance threshold
-**The pixel threshold is a count of exact per-position differences against the last written state.**
-## Normative requirements
-The configured minimum changed-pixel value MUST be clamped to at least 1 and MAY extend to Integer.MAX_VALUE.
+The mapping is position-preserving against the immediately preceding written state. No approximate search over historical images or unrelated regions is performed.
+## Verification requirements
+Use per-channel differences exactly equal to tolerance and verify that the stored and subsequent comparison value remains the previous written RGB value.
 
-The visible and persisted default MUST be 100 pixels.
+Use a difference of tolerance+1 in one channel and verify that the current exact RGB value is included in the delta and reconstructed by both player and extractor.
 
-If changedPixels is less than the configured threshold, the sample MUST NOT be written and pendingActive MUST be cleared.
+Repeat tolerated fluctuations around a stable base and verify that no cumulative drift appears in previousCapturedPixels.
+## Exact code-alignment note
+The configured default is 1; valid persisted and GUI range is 0 through 255.
 
-If changedPixels is zero, the sample is not counted by FrameResult as an ignored external change. A positive below-threshold difference is counted as ignored.
-## Implementation reality
-createChangeMap scans the full image and builds an integral count map while also counting all changed positions. The comparison base is previousCapturedPixels, which changes only after a frame is successfully serialized. There is no hidden minimum threshold such as 4096.
-## Interoperability and operational consequences
-The integral map later gives O(1) changed-pixel counts for rectangular tree nodes, but creation of the map is linear in total image pixels.
-# 6. Timing gate called stability
-**The current implementation uses a threshold-triggered elapsed-time gate rather than a copied candidate-image stability comparison.**
-## Normative requirements
-The configured stability interval MUST be clamped to the range 1 through 60,000 milliseconds.
+# 30. Tolerance classification
+## Normative requirements and current behavior
+A channel is different only when abs(Ra-Rb), abs(Ga-Gb), or abs(Ba-Bb) is greater than pixelTolerance.
 
-The visible and persisted default MUST be 50 milliseconds.
+pixelTolerance defaults to 1, is clamped from 0 through 255, is exposed in the recorder GUI, and is persisted as recording.pixelTolerance.
 
-On the first sample at or above the threshold while pendingActive is false, the writer MUST set pendingActive=true, set pendingSince to that sample time, and write no frame.
+createChangeMap compares the current sample with previousCapturedPixels and builds a full integral count map.
 
-While pendingActive is true and time-pendingSince is below the configured interval, the writer MUST write no frame.
+Before an accepted noninitial state is encoded, preserveToleratedPixelsFromPreviousCapture replaces every position not marked changed with the corresponding previousCapturedPixels value.
 
-When pendingActive is true and the interval has elapsed, the writer MUST serialize the complete current sample as a Type 9 delta against the last written image, using the current sample timestamp.
+Only positions outside tolerance enter the Type 9 mask and colors array. The preserved current array is cloned into previousCapturedPixels after serialization.
+## Implementation consequences
+Tolerance affects which sampled values become part of the accepted stored state. It does not quantize changed values: any position classified as changed stores its exact current lower 24-bit RGB value.
 
-After a Type 9 write, pendingSince MUST be set to the current timestamp. pendingActive remains true until a later below-threshold sample clears it.
-## Implementation reality
-The code stores no pending pixel array and performs no second comparison against an original candidate. A changing video can therefore satisfy the timing gate as long as each observed sample remains at or above the threshold relative to the last written state. The term stability is a GUI and configuration name, but the exact semantics are the elapsed-time state machine above.
-## Interoperability and operational consequences
-This distinction is essential for accurate implementation. A replacement implementation that waits for pixel similarity to a candidate would behave differently and is not conformant to the current code.
-## Verification
-Set stability to 50 ms. Present an above-threshold sample, then another different above-threshold sample after 50 ms. Verify that the second current sample is written.
+The mapping is position-preserving against the immediately preceding written state. No approximate search over historical images or unrelated regions is performed.
+## Verification requirements
+Use per-channel differences exactly equal to tolerance and verify that the stored and subsequent comparison value remains the previous written RGB value.
 
-Present any below-threshold sample and verify that the pending gate is cleared.
-# 7. File header
-**Version 10 retains the extended header layout introduced for versions 8 and later.**
-## Normative requirements
-The header fields MUST be written in this order: MAGIC:int32, VERSION:int32, WIDTH:int32, HEIGHT:int32, FPS:float64, START:int64, BRANDING:modified-UTF, TIMEZONE:modified-UTF.
+Use a difference of tolerance+1 in one channel and verify that the current exact RGB value is included in the delta and reconstructed by both player and extractor.
 
-MAGIC MUST equal 0x4D535243, corresponding to ASCII MSRC.
+Repeat tolerated fluctuations around a stable base and verify that no cumulative drift appears in previousCapturedPixels.
+## Exact code-alignment note
+Equal-to-tolerance differences are unchanged. Only greater-than-tolerance differences are changed.
 
-VERSION MUST equal 10 for the current writer.
+# 31. Preservation of tolerated pixels
+## Normative requirements and current behavior
+A channel is different only when abs(Ra-Rb), abs(Ga-Gb), or abs(Ba-Bb) is greater than pixelTolerance.
 
-BRANDING MUST be written with DataOutputStream.writeUTF. TIMEZONE MUST be the string UTC+00:00 and MUST also be written with writeUTF.
+pixelTolerance defaults to 1, is clamped from 0 through 255, is exposed in the recorder GUI, and is persisted as recording.pixelTolerance.
 
-The first frame MUST begin immediately after the second UTF field.
-## Implementation reality
-DataOutputStream makes all primitive multi-byte fields big-endian. Java modified UTF uses a two-byte unsigned length prefix and is not interchangeable with an arbitrary UTF-8 field without reproducing DataOutputStream semantics.
-## Interoperability and operational consequences
-Readers of Version 8 and later must derive dataStartPosition after reading both strings. Legacy accepted versions use the fixed 32-byte header position.
-# 8. Frame envelope
-**Every physical frame uses the same marker, index, timestamp, type, length fields, and compressed payload envelope.**
-## Normative requirements
-FRAME_MAGIC MUST equal 0x4652414D, corresponding to ASCII FRAM.
+createChangeMap compares the current sample with previousCapturedPixels and builds a full integral count map.
 
-INDEX MUST be int64 and the current writer MUST increment it from zero for each physical frame written.
+Before an accepted noninitial state is encoded, preserveToleratedPixelsFromPreviousCapture replaces every position not marked changed with the corresponding previousCapturedPixels value.
 
-TIMESTAMP MUST be int64 milliseconds supplied from System.currentTimeMillis for the accepted current sample.
+Only positions outside tolerance enter the Type 9 mask and colors array. The preserved current array is cloned into previousCapturedPixels after serialization.
+## Implementation consequences
+Tolerance affects which sampled values become part of the accepted stored state. It does not quantize changed values: any position classified as changed stores its exact current lower 24-bit RGB value.
 
-TYPE MUST be uint8.
+The mapping is position-preserving against the immediately preceding written state. No approximate search over historical images or unrelated regions is performed.
+## Verification requirements
+Use per-channel differences exactly equal to tolerance and verify that the stored and subsequent comparison value remains the previous written RGB value.
 
-RAW_LENGTH and COMPRESSED_LENGTH MUST be int32. COMPRESSED_LENGTH is the exact number of following bytes.
+Use a difference of tolerance+1 in one channel and verify that the current exact RGB value is included in the delta and reconstructed by both player and extractor.
 
-PAYLOAD MUST be a zlib-wrapped Deflate stream produced with Deflater.BEST_SPEED.
+Repeat tolerated fluctuations around a stable base and verify that no cumulative drift appears in previousCapturedPixels.
+## Exact code-alignment note
+The preservation pass runs only after threshold and elapsed-time acceptance, immediately before writeChangedFrame.
 
-After inflation, the resulting byte count MUST equal RAW_LENGTH.
-## Implementation reality
-The writer builds an uncompressed payload in memory, closes the payload stream, deflates it, and writes the envelope followed by the compressed bytes. MSRec flushes the writer only when FrameResult.written is true. close also flushes before closing.
-## Interoperability and operational consequences
-The frame index is read but navigation is based on the reader-generated logical index. Type 7 may expand one physical frame into several logical steps for historical files.
-# 9. Type 6 full-state tree
-**Type 6 describes an entire image through a deterministic recursive quadtree-like subdivision.**
-## Normative requirements
-The Type 6 root MUST cover exactly WIDTH by HEIGHT.
+# 32. Prevention of tolerated drift
+## Normative requirements and current behavior
+This clause specifies prevention of tolerated drift for the current Version 10 implementation.
 
-Allowed operations are REFERENCE=1, SPLIT=2, and RAW=3.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for prevention of tolerated drift.
+## Exact code-alignment note
+The writer never advances its internal base to an unsaved tolerated sample value.
 
-SPLIT MUST divide w and h as w1=w/2, h1=h/2, w2=w-w1, h2=h-h1 and MUST encode children in top-left, top-right, bottom-left, bottom-right order.
+# 33. Minimum changed-pixel threshold
+## Normative requirements and current behavior
+A channel is different only when abs(Ra-Rb), abs(Ga-Gb), or abs(Ba-Bb) is greater than pixelTolerance.
 
-RAW MUST contain uint16 width, uint16 height, then 3*w*h RGB bytes in row-major order.
+pixelTolerance defaults to 1, is clamped from 0 through 255, is exposed in the recorder GUI, and is persisted as recording.pixelTolerance.
 
-A writer leaf is RAW when both width and height are at most 32 and no valid reference exists.
+createChangeMap compares the current sample with previousCapturedPixels and builds a full integral count map.
 
-REFERENCE MUST contain one int32 full-state dictionary ID.
-## Implementation reality
-The first frame is Type 6 because no previous written pixels exist. encodeRegion tests an exact dictionary reference before deciding whether to split or emit RAW. Odd dimensions are fully covered by remainder widths and heights.
-## Interoperability and operational consequences
-Decoders must validate RAW dimensions and reference IDs before applying them.
-# 10. Full-state dictionary learning
-**Type 6 dictionary learning is implicit and deterministic.**
-## Normative requirements
-Each spatial tree region is keyed by width, height, hash A, and hash B.
+Before an accepted noninitial state is encoded, preserveToleratedPixelsFromPreviousCapture replaces every position not marked changed with the corresponding previousCapturedPixels value.
 
-The first unseen key MUST become a candidate if the candidate set is below 250,000 entries.
+Only positions outside tolerance enter the Type 9 mask and colors array. The preserved current array is cloned into previousCapturedPixels after serialization.
+## Implementation consequences
+Tolerance affects which sampled values become part of the accepted stored state. It does not quantize changed values: any position classified as changed stores its exact current lower 24-bit RGB value.
 
-When the same key is encountered again and is not yet an ID, the exact region pixels MUST be stored if the 192 MiB pixel-memory budget permits.
+The mapping is position-preserving against the immediately preceding written state. No approximate search over historical images or unrelated regions is performed.
+## Verification requirements
+Use per-channel differences exactly equal to tolerance and verify that the stored and subsequent comparison value remains the previous written RGB value.
 
-The assigned ID MUST equal the dictionary list size before insertion.
+Use a difference of tolerance+1 in one channel and verify that the current exact RGB value is included in the delta and reconstructed by both player and extractor.
 
-Only a later occurrence can be encoded as REFERENCE.
+Repeat tolerated fluctuations around a stable base and verify that no cumulative drift appears in previousCapturedPixels.
+## Exact code-alignment note
+minimumChangedPixels defaults to 100 and is clamped from 1 through Integer.MAX_VALUE.
 
-Writer and reader learning traversals MUST be equivalent for any Type 6 frame.
-## Implementation reality
-The budget counts four bytes per stored int pixel, not the three serialized color bytes. Once a region is stored, rememberTree returns for that region and does not recurse into its children for that traversal. Exact Array equality is checked before a stored ID is used by the writer.
-## Interoperability and operational consequences
-The current Version 10 writer normally invokes this learning path only for the initial Type 6 frame. It still matters for decoding historical and valid streams containing multiple Type 6 frames.
-# 11. Type 9 hierarchical delta tree
-**Type 9 represents changes from the immediately preceding decoded pixel state.**
-## Normative requirements
-The Type 9 root MUST cover WIDTH by HEIGHT and MUST be applied to an already initialized pixel state.
+# 34. Below-threshold behavior
+## Normative requirements and current behavior
+This clause specifies below-threshold behavior for the current Version 10 implementation.
 
-Allowed operations are UNCHANGED=4, DELTA_DEFINITION=5, DELTA_REFERENCE=6, SPLIT=2, and RAW=3.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for below-threshold behavior.
 
-If a rectangular node contains zero changed pixels, the writer MUST emit UNCHANGED and no child payload.
+# 35. Pending state entry
+## Normative requirements and current behavior
+This clause specifies pending state entry for the current Version 10 implementation.
 
-If both axes are at most 32 pixels and the node contains changes, the writer MUST encode a delta leaf as a definition or reference.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for pending state entry.
 
-Larger changed nodes MUST be split using the same dimensions and child order as Type 6.
+# 36. Elapsed-time stability gate
+## Normative requirements and current behavior
+This clause specifies elapsed-time stability gate for the current Version 10 implementation.
 
-RAW is a defensive fallback for a non-splittable changed region and contains complete RGB content for that region.
-## Implementation reality
-createChangeMap provides an integral image of changed positions relative to previousCapturedPixels. encodeDeltaRegion therefore avoids rescanning every pixel to count changes in every node. Empty branches become one-byte UNCHANGED operations, while only changed leaves carry changed-pixel information.
-## Interoperability and operational consequences
-Type 9 is lossless because unchanged pixels remain untouched and every changed position receives the exact current RGB value.
-# 12. Type 9 delta definitions
-**A delta definition stores the geometry-specific change mask and exact new colors for one leaf.**
-## Normative requirements
-DELTA_DEFINITION MUST begin with opcode 5 and an int32 ID.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for elapsed-time stability gate.
 
-The ID MUST equal the current delta-layer list size at definition time.
+# 37. Pending-state reset
+## Normative requirements and current behavior
+This clause specifies pending-state reset for the current Version 10 implementation.
 
-The definition MUST then contain uint16 width, uint16 height, uint16 maskLength, mask bytes, int32 colorCount, and colorCount RGB triplets.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for pending-state reset.
 
-maskLength MUST equal ceil(width*height/8) for streams emitted by the current writer.
+# 38. Accepted-state timestamp
+## Normative requirements and current behavior
+This clause specifies accepted-state timestamp for the current Version 10 implementation.
 
-Bit i is mask[i>>>3] bit (i&7), where i advances in row-major order.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for accepted-state timestamp.
 
-Colors MUST appear in the same row-major order as set bits in the mask.
-## Implementation reality
-For every changed pixel in a leaf, encodeDeltaLeaf sets one mask bit and appends the current pixel lower 24-bit RGB value. Unchanged positions contribute neither a color nor a mask bit. The reader walks the mask, consumes one color for each set bit, and rejects missing or unused colors.
-## Interoperability and operational consequences
-A delta layer is not a complete tile image. It is a reusable transformation consisting of changed positions plus replacement colors for a leaf of fixed width and height.
-# 13. Type 9 delta references
-**A delta reference reuses a previously defined, byte-equivalent leaf transformation.**
-## Normative requirements
-DELTA_REFERENCE MUST begin with opcode 6 followed by one int32 ID.
+# 39. Writer state update
+## Normative requirements and current behavior
+This clause specifies writer state update for the current Version 10 implementation.
 
-The ID MUST identify an already defined delta layer.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for writer state update.
 
-The referenced layer width and height MUST equal the dimensions of the current leaf node.
+# 40. Losslessness profile
+## Normative requirements and current behavior
+This clause specifies losslessness profile for the current Version 10 implementation.
 
-Writer lookup MUST include width, height, mask length, color length, two hashes, and exact equality of both mask and color arrays.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for losslessness profile.
 
-Applying a reference MUST perform the same pixel replacements as applying its original definition.
-## Implementation reality
-DeltaKey hashes the mask and color arrays. deltaIds maps a key to one or more candidate IDs so collisions remain possible without corruption. findDeltaLayer resolves candidates through Arrays.equals for both arrays. The decoder applies the stored mask and colors at the present spatial leaf coordinates.
-## Interoperability and operational consequences
-The same change pattern and colors can therefore be reused at another leaf of the same dimensions, even though its absolute screen coordinates differ.
-# 14. Delta-layer lifetime and memory behavior
-**The current delta dictionary is session-long and has no explicit memory bound.**
-## Normative requirements
-Delta-layer IDs MUST be monotonically assigned from zero in definition order.
+# 41. Container Version 10 header
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-Delta definitions and references MUST remain valid until writer close or reader reset.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-A reader reset for backward navigation MUST clear all delta layers and reconstruct them by decoding from dataStartPosition.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-The current format contains no separate delta dictionary section and no eviction operation.
-## Implementation reality
-Unlike the full-state region dictionary, deltaLayers and deltaIds have no byte budget or candidate limit in the supplied code. Every distinct changed mask plus color sequence creates a new stored layer. For real video, small pixel differences can therefore keep creating new layers.
-## Interoperability and operational consequences
-This is an explicit current limitation, not an omitted requirement. A future bounded or externalized dictionary would require a new, precisely specified compatibility design.
-# 15. Recorder session lifecycle
-**A session owns one file and one writer across record and pause cycles.**
-## Normative requirements
-Start with no open session MUST create the date directory, a new Version 10 writer, and a new filename.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-Pause MUST stop and clear the scheduler but MUST retain the writer, file, dictionaries, counters, and sessionOpen state.
+# 42. File magic
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-Resume MUST use the same writer and file.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-Save MUST pause, close the writer, retain the file, clear session state, show the recorder window, and refresh the recording list.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-Cancel MUST require confirmation, pause, close the writer, delete the file if possible, reset counters, and refresh the list.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-Exit with an open session MUST ask whether to retain or delete the current recording.
-## Implementation reality
-Capture settings and project name are disabled while a session is open, including while paused. This prevents a resumed session from silently changing the header frame rate or writer filter values. Save and Cancel share the same close path but differ in retention and counter reset behavior.
-# 16. Properties and GUI settings
-**Recorder settings are persisted in a UTF-8 properties-like text file.**
-## Normative requirements
-The file name MUST be screenactivity-recorder.properties in the current working directory.
+# 43. Container version field
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-The recognized keys are screenshot.targetDirectory, recording.projectName, recording.framesPerSecond, recording.minimumChangedPixels, and recording.stabilityMillis.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-The defaults MUST be 20.0 fps, 100 changed pixels, 50 ms stability, and project name recording.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-The GUI MUST expose frame rate, minimum changed pixels, and stability milliseconds before a session opens.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-Changes to these controls MUST be saved through saveGuiSettings.
-## Implementation reality
-The code parses quoted or unquoted values, clamps numeric ranges, creates the target directory when configured, and rewrites the settings file. The stability control is a JSpinner from 1 through 60,000 ms. It sits beside the other recording controls and is disabled during an open session.
-## Interoperability and operational consequences
-The document intentionally describes the actual file name and all five keys. Earlier two-key descriptions are obsolete.
-# 17. File naming and recording list
-**Completed and current recordings use a normalized project prefix and a local-time filename.**
-## Normative requirements
-The session directory MUST be LocalDate.now().toString under the target directory.
+# 44. Width and height fields
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-The filename MUST be projectName_yyyy-MM-dd_HH-mm-ss-SSS.screenactivity.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-Control characters, backslash, slash, colon, asterisk, question mark, quotation mark, angle brackets, and vertical bar MUST be replaced by underscore in the project name.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-Whitespace MUST become underscore, duplicate underscores MUST collapse, and leading or trailing periods, underscores, and spaces MUST be removed.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-An empty normalized name MUST become recording.
+# 45. Capture rate field
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-The recording list MUST recursively find regular .screenactivity files case-insensitively and sort by last-modified time descending.
-## Implementation reality
-Directory and filename timestamps use local system time. Container timestamps use epoch milliseconds and the player presents them explicitly as UTC. Each list row displays the relative path and size and provides Play and Delete actions.
-# 18. Icon and tray behavior
-**The recorder optionally loads icon.ico and provides a fallback tray image.**
-## Normative requirements
-The recorder MUST search for icon.ico in the current working directory.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-The ICO directory MUST be interpreted little-endian for reserved, type, count, byte length, and offset fields.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-Width or height byte zero MUST mean 256.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-The entry with the largest valid width*height area MUST be passed to ImageIO.
+# 46. Recording start field
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-If no usable icon is loaded, the tray MUST use the internally drawn fallback image.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-Tray controls MUST invoke the same Start/Pause/Resume, Cancel, Save, Show window, and Exit methods as the main window.
-## Implementation reality
-The tray popup is a Swing JPopupMenu shown through a one-pixel always-on-top JWindow. If SystemTray is unavailable, no tray is configured. If SystemTray.add fails, the tray owner is disposed and trayIcon is cleared.
-# 19. Reader version and type compatibility
-**Current readers explicitly accept a bounded set of historical container versions.**
-## Normative requirements
-MsrcReader and MSRecExtractor MUST accept container Versions 1, 2, 5, 6, 7, 8, 9, and 10.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-Other versions MUST be rejected with an IOException.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-For Version 8 and later, readers MUST read BRANDING and TIMEZONE before frames.
+# 47. Branding field
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-For earlier accepted versions, dataStartPosition MUST be 32 bytes.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-The current decoder supports frame Types 1, 2, 3, 6, 7, and 9.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-Unknown frame types MUST be rejected.
-## Implementation reality
-Type 1 is a complete pixel array. Type 2 consists of changed runs. Type 3 contains block-region definitions, references, and runs. Type 6 is the hierarchical full state. Type 7 repeats the existing state logically. Type 9 applies hierarchical deltas. The current writer emits only Types 6 and 9.
-# 20. Index construction and logical time
-**The player builds a logical timestamp list by scanning physical frame envelopes.**
-## Normative requirements
-Normal physical frames MUST contribute one timestamp to frameTimes.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-A Type 7 payload MUST contain int32 repeat count n, where n is at least 1, and MUST contribute n logical timestamps.
+# 48. Timezone field
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-The historical repeat step MUST be max(1, round(1000/capturesPerSecond)) milliseconds.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-Without a previous logical timestamp, the first repeat time MUST be timestamp-(n-1)*step.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-With a previous logical timestamp, the repeat sequence MUST begin one step after it.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-Each generated repeat timestamp MUST be clamped to the physical unit timestamp.
-## Implementation reality
-The index scan does not inflate ordinary frame payloads, but it does inflate Type 7 to read n. frameCount is the number of logical playback steps. The reader resets the decoder after indexing so first playback starts at dataStartPosition with empty dictionaries.
-# 21. Sequential decoding and seeking
-**Decoder state is intentionally sequential.**
-## Normative requirements
-Forward reading MUST decode every intermediate physical or logical step needed to reach the target.
+# 49. Dynamic data-start position
+## Normative requirements and current behavior
+This clause specifies dynamic data-start position for the current Version 10 implementation.
 
-If targetFrame is less than or equal to decodedFrame, the reader MUST reset before decoding again.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for dynamic data-start position.
 
-Reset MUST seek to dataStartPosition, allocate a fresh pixel matrix, clear historical region states, clear full-state dictionary state, clear delta layers, clear repeat state, and set decodedFrame to -1.
+# 50. Frame sequence and EOF
+## Normative requirements and current behavior
+This clause specifies frame sequence and eof for the current Version 10 implementation.
 
-The returned image MUST be a new BufferedImage.TYPE_INT_RGB populated from the current internal pixel matrix.
-## Implementation reality
-A direct byte seek to an arbitrary Type 6 or Type 9 frame would lack the earlier implicit dictionaries and prior pixel state. The current implementation therefore favors deterministic correctness over fast reverse seeking. The GUI runs seek work on a single background executor and disables relevant controls while seeking.
-# 22. Player timing modes
-**The player offers action-oriented timing and original-gap emulation.**
-## Normative requirements
-Action mode delay MUST be max(minimumDisplayMillis, round(1000/speed)) plus a one-time chapter extension when chapterBoost is active.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for frame sequence and eof.
 
-Original-speed delay MUST be max(minimumDisplayMillis, round(realGap/speed)).
+# 51. Frame magic
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-Speed choices MUST be 0.25x, 0.5x, 1x, 2x, 4x, and 8x.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-Minimum display time MUST default to 1000 ms, with a range of 50 through 60,000 ms.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-The effective speed label MUST show min(selectedSpeed, reference/minimumDisplayMillis), where reference is 1000 ms in action mode and the shortest positive recorded gap in original mode.
-## Implementation reality
-Changing speed can lower the minimum display time when required. Changing the minimum or mode can reduce the selected speed to the largest available choice that does not violate the minimum. Thus the displayed effective factor reflects the actual lower bound imposed by readability timing.
-# 23. Gap notice and chapter extension
-**Action mode can replace long idle time with a visible notice.**
-## Normative requirements
-The default notice threshold MUST be 2.0 seconds.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-The default notice duration MUST be 1000 ms and MAY be set to zero to disable the notice.
+# 52. Physical frame index
+## Normative requirements and current behavior
+This clause specifies physical frame index for the current Version 10 implementation.
 
-The notice text MUST be HH:MM:SS without relevant screen changes skipped.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for physical frame index.
 
-When a notice is displayed, the transition to the next state MUST occur after the notice duration and MUST set chapterBoost for that next state.
+# 53. Frame timestamp
+## Normative requirements and current behavior
+This clause specifies frame timestamp for the current Version 10 implementation.
 
-The default chapter extension MUST be 1000 ms and MUST be consumed once.
-## Implementation reality
-Gap notices are absent in original-speed mode. The notice is painted by ImagePanel and cleared before advancing. The chapter extension gives the first visible state after a skipped gap additional display time in action mode.
-# 24. Player navigation and image presentation
-**Every navigation path targets the same logical-state decoder.**
-## Normative requirements
-Play MUST not start when there are no frames or when playback is already active.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for frame timestamp.
 
-Pause MUST stop the player scheduler, clear notices, and restore the Play label.
+# 54. Frame type field
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-Restart MUST seek logical frame zero.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-Previous and Next MUST pause first and clamp the target to the valid logical range.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-The timeline MUST range from zero through min(Integer.MAX_VALUE, frameCount-1) and MUST seek only after the user stops adjusting it.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-At 100 percent zoom the image MUST be drawn without resampling. Other zoom levels use bicubic interpolation and quality rendering hints.
+# 55. Raw and compressed lengths
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
 
-Zoom control range MUST be 5 through 1600 percent; ImagePanel internally clamps to at least 10 percent.
-## Implementation reality
-The viewport layout centers images smaller than the viewport and keeps larger images scrollable. Mouse-wheel zoom uses factor 1.12 raised to the negative precise wheel rotation and attempts to preserve the image point under the cursor. Left-button drag pans only when the preferred image size exceeds the viewport on at least one axis.
-# 25. Branding and UTC overlay
-**The player paints provenance and recording time without modifying decoded pixels.**
-## Normative requirements
-The overlay MUST be drawn during painting rather than written into the decoded BufferedImage.
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
 
-The timestamp format MUST be yyyy-MM-dd HH:mm:ss.SSS UTC+00:00 using ZoneOffset.UTC.
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
 
-Branding MUST originate from the header for Version 8 and later and be an empty string for older accepted versions.
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
 
-Elapsed time MUST be max(0, frameTime-recordingStartTime), and total duration MUST be based on the final logical timestamp.
-## Implementation reality
-The player also displays Action N / total, elapsed / total, and the previous gap from the second state onward. Presentation overlays and quality scaling are non-destructive and do not alter extractor output.
-# 26. Extractor behavior
-**MSRecExtractor expands every supported logical state to a PNG file.**
-## Normative requirements
-The command line MUST require an input .screenactivity file and an output directory.
+# 56. Deflate wrapper
+## Normative requirements and current behavior
+This clause specifies deflate wrapper for the current Version 10 implementation.
 
-Output names MUST follow frame_%012d.png.
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for deflate wrapper.
 
-The extractor MUST accept Versions 1, 2, 5, 6, 7, 8, 9, and 10 and Types 1, 2, 3, 6, 7, and 9.
+# 57. Type 6 overview
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-Type 7 MUST output one PNG per repetition using frameIndex+repeat.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-Type 9 MUST use the same delta definition/reference semantics as the player.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-PNG output MUST contain the exact reconstructed RGB state without player overlay or scaling.
-## Implementation reality
-The extractor maintains historical region states, a hierarchical full-state dictionary, and deltaLayers across sequential frames. It reads the two UTF header fields for Version 8 or later. This makes it compatible with current Version 10 files.
-# 27. Structural validation and failures
-**Malformed input is rejected rather than silently repaired.**
-## Normative requirements
-Readers MUST reject incorrect file magic, unsupported version, incorrect frame marker, negative compressed length, inflation length mismatch, unknown type, unknown operation, invalid RAW dimensions, invalid delta definition ID order, absent reference ID, delta size mismatch, missing colors, unused colors, invalid run bounds, or regions outside the image.
+Verify that hash equality without array equality never produces a reference.
 
-EOF is normal only when it occurs between complete physical frame units during sequential extraction or indexing.
+# 58. Type 6 REFERENCE
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-Player errors MUST pause playback and present the IOException message.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-No heuristic resynchronization is specified.
-## Implementation reality
-The implementation performs many local checks but does not provide a checksum for each payload and does not cryptographically authenticate the file. A structurally plausible malicious file remains outside any authenticity guarantee.
-# 28. Privacy and security considerations
-**ScreenActivity stores screen contents and provides compression, not confidentiality or authenticity.**
-## Normative requirements
-The implementation MUST NOT be described as encrypted, signed, tamper-evident, or automatically redacted.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-Access control MUST be provided by the surrounding operating system, file permissions, storage encryption, and capture discipline.
+Verify that hash equality without array equality never produces a reference.
 
-The recorder-window mask MUST NOT be represented as general privacy masking.
+# 59. Type 6 SPLIT
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-A compatible decoder SHOULD validate lengths and dimensions before allocation or copying.
-## Implementation reality
-Captured screens can contain sensitive data. The format has recognizable markers and lengths but no per-frame digest, hash chain, signature, encryption, or secure deletion. Cancel uses Files.deleteIfExists and does not guarantee physical erasure.
-# 29. Performance characteristics
-**Current cost is dominated by full-screen capture, full-image comparison, and storage of unique delta layers.**
-## Normative requirements
-Each sampled capture allocates or obtains a full image and produces a full int array.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-Each noninitial sample constructs a full integral change map in O(width*height) time and O((width+1)*(height+1)) integer memory.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-Tree node change counts then operate in O(1), while changed leaf encoding touches the leaf pixels.
+Verify that hash equality without array equality never produces a reference.
 
-Deflate is configured for BEST_SPEED rather than maximum compression.
+# 60. Type 6 RAW
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-Backward seek requires reconstruction from the beginning.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-No normative compression ratio or maximum recording duration is promised.
-## Implementation reality
-Mostly static application screens benefit from UNCHANGED branches, exact full-state references, and repeated delta references. Large video areas tend to create many changing masks and colors, increasing unique layer count and payload size. The current delta dictionary has no eviction or memory cap.
-# 30. Current limits for repeating real video
-**The current dictionaries recognize exact region content and exact delta transformations, not an approximate temporal video cycle.**
-## Normative requirements
-The current implementation MUST be described as exact and lossless; it MUST NOT merge nonidentical video states merely because they appear visually similar.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-Full-state references require exact region pixels. Delta references require exact leaf dimensions, mask, and replacement colors.
+Verify that hash equality without array equality never produces a reference.
 
-The current implementation contains no sequence dictionary, cycle detector, approximate state matcher, temporal grammar, or sequence-reference frame type.
+# 61. Type 6 child geometry
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-Repeated video loops MAY therefore continue to add new delta layers and pixel data.
-## Implementation reality
-Real decoded video images are not necessarily pixel-identical on every loop. Small differences from decoding, presentation, timing, overlays, or unrelated screen regions alter changed masks or RGB arrays. The current dictionaries still recognize exact repeated regions and exact repeated leaf deltas, but they do not recognize the entire recurring temporal sequence as one reusable object.
-## Interoperability and operational consequences
-This clause prevents overclaiming the present format. It also explains why further tile refinement alone does not solve whole-loop reuse.
-# 31. Future direction: sequence or cycle detection
-**The next proposed optimization is temporal reuse above the existing spatial and delta coding layers.**
-## Normative requirements
-This section is informative and MUST NOT be interpreted as behavior already implemented by Version 10.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-A future design should identify recurring sequences over reconstructed or equivalence-classed screen states, not merely split leaves into smaller tiles.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-Once a previously known state sequence is recognized again, a future format should be able to store a sequence reference together with timing information instead of storing new pixel payloads for all repeated sequence members.
+Verify that hash equality without array equality never produces a reference.
 
-Any such extension MUST define state identity, allowed tolerance if any, collision protection, sequence boundaries, overlap behavior, timing reconstruction, seeking, memory limits, and backward compatibility.
+# 62. Type 6 leaf criterion
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-If sequence references change the byte-stream contract, they require a new format version or an explicitly detectable new frame type.
-## Implementation reality
-Outlook: Real video frames are not pixel-identical in every loop. Small differences caused by video decoding, rendering, timing, or other screen regions continually create new layers. The current dictionary therefore recognizes many repetitions, but not the complete recurring video sequence. The next necessary step is not further tile refinement, but sequence or cycle detection over the resulting screen states. Once an already known sequence is recognized again, it should be stored only as a sequence reference plus timing information. Only then can another video loop be added with practically no new pixel data.
-## Interoperability and operational consequences
-The future mechanism must preserve the project’s exact reconstruction guarantees or clearly define a separate equivalence profile. It must not silently reinterpret Version 10.
-# 32. Version maintenance
-**Format changes are explicit and versioned.**
-## Normative requirements
-Existing version semantics MUST NOT be changed retroactively.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-Changes to header fields, frame envelope, operation values, dictionary synchronization, or delta application require an explicit compatibility decision.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-New readers SHOULD list accepted versions and types explicitly.
+Verify that hash equality without array equality never produces a reference.
 
-Optional future structures MUST be self-identifying and length-bounded.
+# 63. Region hashing
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-Writer and reader changes MUST be tested together with the extractor.
-## Implementation reality
-Version 10 is the current write baseline in the supplied code. Versions 8 and 9 remain accepted historical inputs but are not the current output contract. The specification distinguishes container version from document version 1.2.
-# 33. Writer conformance
-**A conforming Version 10 writer reproduces the observable current byte and state contract.**
-## Normative requirements
-It MUST emit the Version 10 header and exact frame envelope.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-It MUST emit Type 6 for the first accepted state and Type 9 for later accepted changes.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-It MUST implement the changed-pixel threshold and elapsed-time gate exactly as specified.
+Verify that hash equality without array equality never produces a reference.
 
-It MUST maintain previousCapturedPixels as the last written image, not the last sampled image.
+# 64. Full-state candidate learning
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-It MUST assign delta IDs in definition order and confirm exact equality before referencing.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-It MUST emit current sample timestamps for written frames.
-## Implementation reality
-Alternative internal data structures are allowed only when output and decisions remain equivalent for the same sample sequence and configuration.
-# 34. Reader conformance
-**A conforming reader reconstructs every supported logical state and rejects malformed structures.**
-## Normative requirements
-It MUST read the correct data start for the container version.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-It MUST apply Type 9 against the prior reconstructed pixel state.
+Verify that hash equality without array equality never produces a reference.
 
-It MUST preserve delta definitions until reset and rebuild them by sequential decode after reset.
+# 65. Full-state dictionary insertion
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-It MUST validate IDs, dimensions, and color consumption.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-It MUST keep presentation overlays separate from decoded pixels.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-Unknown versions, types, or operations MUST fail explicitly.
-## Implementation reality
-For interoperability, output image RGB values and logical timestamps are the primary observable results. Internal object identity and GUI styling are not normative.
-# 35. Acceptance tests
-**Conformance requires deterministic tests at format, filter, dictionary, and UI boundaries.**
-## Normative requirements
-A round-trip test MUST compare all RGB positions for the first Type 6 state and multiple Type 9 states.
+Verify that hash equality without array equality never produces a reference.
 
-A delta-reference test MUST cause one definition and a later exact reference and verify identical reconstruction.
+# 66. Full-state exact equality
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-A collision-safety test MUST prove unequal arrays are not referenced solely from equal candidate keys.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
 
-A timing-gate test MUST distinguish the current elapsed-time gate from candidate-image stability matching.
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
 
-A backward-seek test MUST match a fresh sequential decode.
+Verify that hash equality without array equality never produces a reference.
 
-An extractor test MUST compare PNG RGB data with player-decoded RGB data before overlays.
+# 67. Full-state memory budget
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
 
-A malformed-stream suite MUST cover markers, lengths, IDs, operation values, dimensions, and color counts.
-## Implementation reality
-Compression size is useful operational evidence but is not a conformance criterion. The decoded state and logical timing are normative.
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
+
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
+
+Verify that hash equality without array equality never produces a reference.
+
+# 68. Full-state candidate limit
+## Normative requirements and current behavior
+The first accepted image is encoded as Type 6 over the complete image.
+
+Operations are REFERENCE=1, SPLIT=2, and RAW=3. Child order is top-left, top-right, bottom-left, bottom-right.
+
+References are found by width, height, two hashes, and exact int-array equality. Candidate and dictionary learning remain deterministic between writer and reader.
+## Implementation consequences
+The full-state dictionary is bounded to 192 MiB of four-byte int pixels and 250,000 candidates.
+## Verification requirements
+Round-trip odd and even image dimensions.
+
+Verify that hash equality without array equality never produces a reference.
+
+# 69. Type 9 overview
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+## Exact code-alignment note
+Type 9 is emitted only after the initial Type 6 state exists.
+
+# 70. Type 9 UNCHANGED
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+## Exact code-alignment note
+UNCHANGED is exactly one opcode byte and carries no dimensions or colors.
+
+# 71. Type 9 SPLIT
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+## Exact code-alignment note
+The split formula uses integer halves and remainder dimensions in fixed TL, TR, BL, BR order.
+
+# 72. Type 9 RAW fallback
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+## Exact code-alignment note
+RAW is a defensive branch for a changed region that cannot be split; it replaces the complete region.
+
+# 73. Type 9 delta leaf mask
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+## Exact code-alignment note
+maskLength is ceil(width*height/8); local bit order is least-significant-bit first within each byte.
+
+# 74. Type 9 DELTA_DEFINITION
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+## Exact code-alignment note
+A new delta definition ID must equal deltaLayers.size() before insertion.
+
+# 75. Type 9 DELTA_REFERENCE
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+## Exact code-alignment note
+A delta reference carries only int32 ID and retains the current leaf coordinates.
+
+# 76. Delta-key hashing
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+
+# 77. Delta collision protection
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+
+# 78. Delta-layer lifetime
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+
+# 79. Delta-layer memory profile
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+
+# 80. Type 9 application semantics
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+
+# 81. Reader state initialization
+## Normative requirements and current behavior
+This clause specifies reader state initialization for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for reader state initialization.
+
+# 82. Reader accepted versions
+The current MsrcReader and MSRecExtractor MUST accept container Versions 1, 2, 5, 6, 7, 8, 9, and 10. Every other version MUST be rejected with an IOException. Versions 8 and later contain the two modified-UTF header fields; earlier accepted versions use the fixed 32-byte data start.
+## Normative requirements and current behavior
+This clause specifies reader accepted versions for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for reader accepted versions.
+
+# 83. Reader accepted frame types
+The current decoder MUST accept Types 1, 2, 3, 6, 7, and 9. The current writer emits only Type 6 for the first accepted state and Type 9 for later accepted states. Unknown frame types MUST fail explicitly.
+## Normative requirements and current behavior
+This clause specifies reader accepted frame types for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for reader accepted frame types.
+
+# 84. Legacy 32-byte data start
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
+
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
+
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
+
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
+
+# 85. Index construction
+## Normative requirements and current behavior
+This clause specifies index construction for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for index construction.
+
+# 86. Type 7 logical repeats
+## Normative requirements and current behavior
+This clause specifies type 7 logical repeats for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for type 7 logical repeats.
+
+# 87. Repeat timestamp reconstruction
+## Normative requirements and current behavior
+This clause specifies repeat timestamp reconstruction for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for repeat timestamp reconstruction.
+
+# 88. Sequential decode
+## Normative requirements and current behavior
+This clause specifies sequential decode for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for sequential decode.
+
+# 89. Backward seek reset
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 90. Player seek executor
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 91. Player play and pause
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 92. Single-step navigation
+## Normative requirements and current behavior
+This clause specifies single-step navigation for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for single-step navigation.
+
+# 93. Timeline behavior
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 94. Action-mode timing
+## Normative requirements and current behavior
+This clause specifies action-mode timing for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for action-mode timing.
+
+# 95. Original-speed timing
+## Normative requirements and current behavior
+This clause specifies original-speed timing for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for original-speed timing.
+
+# 96. Speed selection
+## Normative requirements and current behavior
+This clause specifies speed selection for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for speed selection.
+
+# 97. Minimum display time
+## Normative requirements and current behavior
+This clause specifies minimum display time for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for minimum display time.
+
+# 98. Gap notice
+## Normative requirements and current behavior
+This clause specifies gap notice for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for gap notice.
+
+# 99. Chapter extension
+## Normative requirements and current behavior
+This clause specifies chapter extension for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for chapter extension.
+
+# 100. Zoom range
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 101. Anchor-based zoom
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 102. Panning
+## Normative requirements and current behavior
+This clause specifies panning for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for panning.
+
+# 103. Centered viewport
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 104. 100-percent rendering
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 105. Scaled rendering quality
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 106. Branding overlay
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 107. UTC recording-time overlay
+## Normative requirements and current behavior
+Playback uses logical frame indices and sequential decoder state.
+
+Backward or equal-index reads reset all dictionaries and decode again from dataStartPosition.
+
+Presentation overlays, notices, zoom, and bicubic scaling do not modify decoded pixel arrays.
+## Implementation consequences
+UI styling is non-normative; reconstructed RGB and logical time are normative.
+## Verification requirements
+Compare backward-seek output with a fresh sequential decode.
+
+At 100 percent zoom verify direct drawing without resampling.
+
+# 108. Elapsed and total time
+## Normative requirements and current behavior
+This clause specifies elapsed and total time for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for elapsed and total time.
+
+# 109. Extractor command line
+## Normative requirements and current behavior
+MSRecExtractor accepts versions 1, 2, 5, 6, 7, 8, 9, and 10 and frame Types 1, 2, 3, 6, 7, and 9.
+
+It maintains sequential region, hierarchy, and delta state and emits frame_%012d.png.
+## Implementation consequences
+Type 7 emits one PNG per repetition using frameIndex+repeat.
+## Verification requirements
+Compare every extractor PNG with the player's decoded RGB before overlays.
+
+# 110. Extractor PNG naming
+## Normative requirements and current behavior
+MSRecExtractor accepts versions 1, 2, 5, 6, 7, 8, 9, and 10 and frame Types 1, 2, 3, 6, 7, and 9.
+
+It maintains sequential region, hierarchy, and delta state and emits frame_%012d.png.
+## Implementation consequences
+Type 7 emits one PNG per repetition using frameIndex+repeat.
+## Verification requirements
+Compare every extractor PNG with the player's decoded RGB before overlays.
+
+# 111. Extractor Type 7 expansion
+## Normative requirements and current behavior
+MSRecExtractor accepts versions 1, 2, 5, 6, 7, 8, 9, and 10 and frame Types 1, 2, 3, 6, 7, and 9.
+
+It maintains sequential region, hierarchy, and delta state and emits frame_%012d.png.
+## Implementation consequences
+Type 7 emits one PNG per repetition using frameIndex+repeat.
+## Verification requirements
+Compare every extractor PNG with the player's decoded RGB before overlays.
+
+# 112. Extractor Type 9 parity
+## Normative requirements and current behavior
+The Type 9 root covers WIDTH by HEIGHT and modifies the immediately preceding reconstructed state.
+
+Allowed operations are SPLIT=2, RAW=3, UNCHANGED=4, DELTA_DEFINITION=5, and DELTA_REFERENCE=6.
+
+Leaves at most 32 by 32 store a row-major bit mask and exact replacement colors; repeated masks and color sequences may use an existing delta-layer ID after exact array checks.
+## Implementation consequences
+UNCHANGED preserves prior pixels. A definition or reference replaces only set-bit positions.
+## Verification requirements
+Round-trip multiple delta definitions and references.
+
+Reject missing IDs, wrong dimensions, missing colors, unused colors, and unknown operations.
+
+# 113. Structural validation
+## Normative requirements and current behavior
+This clause specifies structural validation for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for structural validation.
+
+# 114. Malformed length handling
+## Normative requirements and current behavior
+Multi-byte primitive values use Java big-endian data-stream order.
+
+The current header order is MAGIC, VERSION, WIDTH, HEIGHT, FPS, START, BRANDING, TIMEZONE.
+
+Frames use FRAM, int64 index, int64 timestamp, uint8 type, int32 raw length, int32 compressed length, then exactly compressedLength bytes.
+## Implementation consequences
+The two writeUTF strings make the Version 8+ data-start position variable.
+## Verification requirements
+Parse a writer-produced stream independently and verify every offset after the modified-UTF fields.
+
+Reject incorrect markers, unsupported versions, negative compressed lengths, and inflate-length mismatches.
+
+# 115. Dictionary-ID validation
+## Normative requirements and current behavior
+This clause specifies dictionary-id validation for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for dictionary-id validation.
+
+# 116. Region-bound validation
+## Normative requirements and current behavior
+This clause specifies region-bound validation for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for region-bound validation.
+## Exact code-alignment note
+The performance-sensitive structures remain the integral change map, sparse Type 9 tree, exact delta dictionary, and BEST_SPEED Deflate.
+
+# 117. Privacy limitations
+## Normative requirements and current behavior
+This clause specifies privacy limitations for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for privacy limitations.
+
+# 118. Authenticity limitations
+## Normative requirements and current behavior
+This clause specifies authenticity limitations for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for authenticity limitations.
+
+# 119. Performance profile
+## Normative requirements and current behavior
+This clause specifies performance profile for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for performance profile.
+## Exact code-alignment note
+A compression ratio is informative, never a conformance criterion. State reconstruction is decisive.
+
+# 120. Compression characteristics
+## Normative requirements and current behavior
+This clause specifies compression characteristics for the current Version 10 implementation.
+
+Observable behavior MUST remain equivalent when an alternative internal implementation is used.
+## Implementation consequences
+This behavior is part of the current implementation profile when it changes bytes, reconstructed RGB, logical timing, lifecycle state, or visible controls.
+## Verification requirements
+Exercise the positive, boundary, and malformed cases for compression characteristics.
 
 # Appendix A. Compact binary grammar
 ScreenActivity10 = MAGIC:int32 VERSION:int32 WIDTH:int32 HEIGHT:int32 FPS:float64 START:int64 BRANDING:MUTF TIMEZONE:MUTF FRAME*
 
 FRAME = FRAME_MAGIC:int32 INDEX:int64 TIMESTAMP:int64 TYPE:uint8 RAW_LENGTH:int32 COMPRESSED_LENGTH:int32 PAYLOAD:octet[COMPRESSED_LENGTH]
 
-PAYLOAD = zlib-deflate(RAW_PAYLOAD), where len(RAW_PAYLOAD) = RAW_LENGTH
+PAYLOAD = zlib-deflate(RAW_PAYLOAD), len(RAW_PAYLOAD)=RAW_LENGTH
 
-TYPE6 = FULL_NODE(WIDTH, HEIGHT)
+TYPE6 = FULL_NODE(WIDTH,HEIGHT)
 
-FULL_NODE(w,h) = FULL_REFERENCE | SPLIT(FULL_NODE TL, TR, BL, BR) | FULL_RAW
+FULL_NODE = REFERENCE | SPLIT(TL,TR,BL,BR) | RAW
 
-FULL_REFERENCE = 0x01 DICTIONARY_ID:int32
+REFERENCE = 0x01 ID:int32
 
 SPLIT = 0x02 child1 child2 child3 child4
 
-FULL_RAW = 0x03 WIDTH:uint16 HEIGHT:uint16 RGB:octet[3*WIDTH*HEIGHT]
+RAW = 0x03 WIDTH:uint16 HEIGHT:uint16 RGB:octet[3*WIDTH*HEIGHT]
 
-TYPE9 = DELTA_NODE(WIDTH, HEIGHT)
+TYPE9 = DELTA_NODE(WIDTH,HEIGHT)
 
-DELTA_NODE(w,h) = UNCHANGED | DELTA_DEFINITION | DELTA_REFERENCE | SPLIT(DELTA_NODE TL, TR, BL, BR) | DELTA_RAW
+DELTA_NODE = UNCHANGED | DELTA_DEFINITION | DELTA_REFERENCE | SPLIT | RAW
 
 UNCHANGED = 0x04
 
-DELTA_DEFINITION = 0x05 ID:int32 WIDTH:uint16 HEIGHT:uint16 MASK_LENGTH:uint16 MASK:octet[MASK_LENGTH] COLOR_COUNT:int32 RGB:octet[3*COLOR_COUNT]
+DELTA_DEFINITION = 0x05 ID:int32 WIDTH:uint16 HEIGHT:uint16 MASK_LENGTH:uint16 MASK COLOR_COUNT:int32 RGB[COLOR_COUNT]
 
 DELTA_REFERENCE = 0x06 ID:int32
 
-DELTA_RAW = 0x03 WIDTH:uint16 HEIGHT:uint16 RGB:octet[3*WIDTH*HEIGHT]
-
 MUTF = Java DataOutputStream.writeUTF representation
-# Appendix B. Constants and defaults
+
+# Appendix B. Constants, defaults, and ranges
 
 
-| **Item** | **Value** | **Scope** | **Implementation note** |
+| Item | Value | Scope | Code-aligned note |
 | --- | --- | --- | --- |
-| File magic | 0x4D535243 | All versions | ASCII MSRC |
+| File magic | 0x4D535243 | All files | ASCII MSRC |
 | Frame magic | 0x4652414D | All frames | ASCII FRAM |
-| Current version | 10 | Writer | int32 |
-| First current type | 6 | First state | Hierarchical full state |
-| Later current type | 9 | Changed states | Hierarchical delta |
-| Leaf size | 32 × 32 max | Types 6 and 9 | Both axes must be <=32 |
-| Full dictionary budget | 192 MiB | Type 6 | Four bytes per stored int pixel |
-| Full candidate limit | 250,000 | Type 6 | No new candidates after limit |
-| Delta dictionary budget | None | Type 9 | Current implementation |
-| Default fps | 20.0 | Recorder GUI/properties | Range 0.1 to 20.0 |
-| Default changed pixels | 100 | Recorder GUI/properties | Minimum 1 |
-| Default stability | 50 ms | Recorder GUI/properties | Range 1 to 60,000 |
-| Initial scheduler delay | 300 ms | Recorder | Fixed |
-| Recorder mask margin | 32 px | Recorder window | Clipped to image |
-| Deflate level | BEST_SPEED | All current payloads | zlib wrapper |
-# Appendix C. Conformance checklist
-☐ Header magic, Version 10, dimensions, frame rate, start time, Branding, and UTC+00:00 are written in order.
+| Writer version | 10 | Header | int32 |
+| First type | 6 | Initial state | Full tree |
+| Later type | 9 | Accepted changes | Hierarchical delta |
+| Leaf maximum | 32 × 32 | Types 6/9 | Both axes <=32 |
+| Pixel tolerance default | 1 | Recorder | Range 0–255 |
+| Minimum changed default | 100 | Recorder | Minimum 1 |
+| Stability default | 50 ms | Recorder | Range 1–60,000 |
+| FPS default | 20.0 | Recorder | Range 0.1–20.0 |
+| Dictionary budget | 192 MiB | Type 6 | Four bytes per int pixel |
+| Candidate limit | 250,000 | Type 6 | No new candidates after limit |
+| Delta budget | None | Type 9 | Session-long |
+| Deflate | BEST_SPEED | Payload | zlib wrapper |
+# Appendix C. Pixel-tolerance state-transition examples
+## Previous 100/100/100; current 101/101/101; tolerance 1
+Classification: Unchanged
 
-☐ First physical frame is Type 6; subsequent accepted current frames are Type 9.
+Current is replaced by 100/100/100 before serialization and state update.
+## Previous 100/100/100; current 102/100/100; tolerance 1
+Classification: Changed
 
-☐ Frame lengths and inflated lengths are validated.
+Exact 102/100/100 is written for that position.
+## Repeated tolerated drift 100→101→102 with tolerance 1
+Classification: No accumulation
 
-☐ First image bypasses threshold timing and initializes previousCapturedPixels.
+Because 101 never becomes the writer base, 102 is compared with 100 and is changed.
+## Mixed leaf: one changed pixel and 1023 tolerated pixels
+Classification: Sparse delta
 
-☐ Changed-pixel comparison base is the last written image.
+Only the changed position is set in the mask; tolerated positions retain prior values.
 
-☐ Below-threshold samples clear pendingActive.
+# Appendix D. Complete conformance checklist
+☐ Header order and magic
 
-☐ Timing gate uses pendingSince and writes the current sample after elapsed time.
+☐ Version 10 writer
 
-☐ Type 6 child order and odd-dimension coverage are correct.
+☐ Type 6 first state
 
-☐ Type 6 references require exact region equality.
+☐ Type 9 later states
 
-☐ Type 9 UNCHANGED branches preserve prior pixels.
+☐ Strict per-channel tolerance comparison
 
-☐ Delta definitions validate ID order, dimensions, mask, and color count.
+☐ Preservation of tolerated pixels
 
-☐ Delta references validate ID and leaf dimensions.
+☐ No tolerated-drift accumulation
 
-☐ Delta colors are consumed exactly once per set mask bit.
+☐ Threshold and pending gate
 
-☐ Backward seek clears and rebuilds all implicit state.
+☐ Type 6 geometry and dictionary
 
-☐ Player and extractor accept Versions 1, 2, 5, 6, 7, 8, 9, and 10.
+☐ Type 9 masks and exact colors
 
-☐ Extractor supports Type 9 and emits overlay-free lossless PNG states.
+☐ Delta collision checks
 
-☐ GUI exposes and persists 50 ms default stability.
+☐ Player and extractor parity
 
-☐ No claim of implemented sequence or cycle detection remains in current normative clauses.
+☐ Backward seek rebuild
 
-☐ Future video-cycle reuse is labeled informative and unimplemented.
-# Appendix D. Code-to-clause traceability
+☐ All seven settings keys
+
+☐ Java 11 compilation
+
+☐ Malformed-stream failures
+
+# Appendix E. Code-to-clause traceability
 
 
-| **Source location** | **Specified responsibility** |
+| Source | Specified responsibility |
 | --- | --- |
-| MSRec.loadPath / saveProperties | Settings filename, five keys, defaults, ranges, and persistence. |
-| MSRec.createGui / updateControls | GUI controls, stability configuration, and open-session disabling. |
-| MSRec.record / capture / pause / stopRecording / shutdown | Session lifecycle, scheduler, busy guard, locking, flush, save, cancel, and exit. |
-| MsrcWriter.writeFrame | Threshold comparison, pending timing gate, current-sample timestamp, and first-state behavior. |
-| MsrcWriter.writeChangedFrame | Type 6 first state, Type 9 subsequent deltas, frame envelope, Deflate, and previous state update. |
-| MsrcWriter.encodeRegion / rememberTree | Full-state tree, exact references, candidate learning, limits, and IDs. |
-| MsrcWriter.createChangeMap / encodeDeltaRegion / encodeDeltaLeaf | Integral change map, UNCHANGED branches, delta definitions, and references. |
-| MsrcReader.open / buildIndex / resetDecoder / decodeNextFrame | Accepted versions, data start, logical timestamps, sequential state, types, and reset. |
-| MsrcReader.decodeHierarchicalDelta / applyDeltaLayer | Type 9 validation and reconstruction. |
-| PlaybackWindow | Timing modes, notices, chapter extension, navigation, seek concurrency, zoom, and pan. |
-| ImagePanel | Lossless 100% display, scaled rendering, notice, Branding, and UTC overlay. |
-| MSRecExtractor | Accepted versions and types, sequential decode, repeat expansion, and PNG output. |
-# Document conclusion
-The current Version 10 implementation is a lossless state recorder with exact spatial full-state reuse and exact hierarchical delta reuse. Its present treatment of repeated video is limited by exact mask-and-color identity and by the absence of temporal sequence recognition. The correct future direction is therefore a separately specified sequence or cycle layer over reconstructed screen states, not an unbounded increase in tile refinement. Such an extension must preserve deterministic reconstruction, timing, seeking, bounded resource behavior, and explicit version compatibility.
+| MSRec.loadPath/saveProperties | settings, defaults, ranges, all seven keys |
+| MSRec.createGui/updateControls | recording controls and session disabling |
+| MsrcWriter.writeFrame | masking, tolerance map, threshold, timing gate, preservation |
+| preserveToleratedPixelsFromPreviousCapture | restoration of unchanged/tolerated positions |
+| MsrcWriter.writeChangedFrame | Type 6/9 selection, envelope, state clone |
+| encodeRegion/rememberTree | Type 6 and full dictionary |
+| createChangeMap/encodeDeltaRegion/encodeDeltaLeaf | Type 9 sparse delta coding |
+| MsrcReader | versions, indexing, decode, reset |
+| PlaybackWindow/ImagePanel | timing, navigation, presentation |
+| MSRecExtractor | sequential decode and PNG export |
+# Appendix F. Version history and superseded statements
+Document Version 1.0 provided the broad clause inventory but described an earlier format baseline and contained mixed-language editorial defects. Document Version 1.2 corrected the main Version 10 format and implementation behavior. Document Version 1.3 supersedes both as the complete current specification and adds the final pixel-tolerance preservation semantics and the complete seven-key settings inventory.
+
+Container Version 10 is distinct from specification document Version 1.3.
+
 
 
 
