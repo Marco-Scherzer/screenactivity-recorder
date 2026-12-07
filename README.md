@@ -21,10 +21,10 @@
 sha256:f623f8cb52cbc772924d45c89090d04153ab4c2065bbdf00721937a2a32f8a85 
 System Requirements: Operating System: Microsoft Windows, Architecture: x64
 
-- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.md 
+- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.3 - EN.md 
 sha256: 8f439a32580692edeb2252b883a286c6a17c193ca290538aa31abe5a68ab4ecd
 
-- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.2 - EN.pdf
+- SPECIFICATION - ScreenActivity File Format, MSRec Recorder and Player - Version 1.3 - EN.pdf
 sha256: 2d1df75a6bda4e53f97471c6df1f1498fa8caf03c303b15aa61112a968a862fe
 
 - Defensive Publication License 1.0.txt
