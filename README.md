@@ -1,19 +1,20 @@
 <p align="center">
   <strong>Ultraworse Software — Legal Information</strong><br>
-  All logos, templates, and documents associated with this work are protected by copyright.<br>
+  All content associated with this work is protected by copyright.<br>
 <p align="center">
   <img src="Ultraworse-Software-Logo0.jpg" width="200">
 </p>
 
 <p align="center">
   <strong>Ultraworse Software — Legal Information</strong><br>
-  All logos, templates, and documents associated with this work are protected by copyright.<br>
+  All content associated with this work is protected by copyright.<br>
   Exclusive author and owner: <strong>Marco Scherzer</strong> — All rights reserved.
 </p>
 
 <br>
 
-## Screen Activity Recorder v1.0 preAlpha for Windows x64 and .screenactivity File Format Specification
+## Work of Authorship: Screen Activity Recorder v1.0 preAlpha for Windows x64 and .screenactivity File Format Specification
+## Code: Closed Source
 
 ### This release contains the following Defensive Publication–related files and documents:
 
