@@ -33,7 +33,9 @@ sha256: 7dcc2c17176c98468bfc69c5addb4b321aec5d76c60e7623a70d44b17102a3d4
 
 
 # ------------------------------------------------------------
+
 ## Defensive Publication License 1.0
+
 ------------------------------------------------------------
 
 License author: Marco Scherzer
