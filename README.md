@@ -118,7 +118,6 @@ of any kind in the author's works.
 ------------------------------------------------------------
 
 Disclaimer
-(just to complete this text section pro forma. This software is not yet available for download.)
 
 This software is provided "AS IS", without any warranties of any kind, whether express or implied.
 No guarantee is made regarding functionality, correctness, reliability, suitability for any purpose,
